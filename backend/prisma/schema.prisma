@@ -1,0 +1,869 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  PATIENT
+  DOCTOR
+  DONOR
+  CARETAKER
+}
+
+enum BloodGroup {
+  A_POS
+  A_NEG
+  B_POS
+  B_NEG
+  AB_POS
+  AB_NEG
+  O_POS
+  O_NEG
+}
+
+enum DonationType {
+  BLOOD
+  ORGAN
+  BOTH
+}
+
+enum ContactMethod {
+  IN_APP
+  EMAIL
+  PHONE
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum LocationSource {
+  BROWSER
+  MANUAL
+  GEOCODED
+}
+
+enum RelationshipStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+  REJECTED
+  ENDED
+}
+
+enum SlotStatus {
+  AVAILABLE
+  BOOKED
+  BLOCKED
+  CANCELLED
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  RESCHEDULE_REQUESTED
+  RESCHEDULED
+  CANCELLED
+  COMPLETED
+}
+
+enum RecordCategory {
+  LAB_REPORT
+  IMAGING
+  PRESCRIPTION
+  DISCHARGE_SUMMARY
+  INSURANCE
+  OTHER
+}
+
+enum StorageProvider {
+  LOCAL
+  CLOUDINARY
+}
+
+enum RecordAuditAction {
+  UPLOAD
+  VIEW
+  DOWNLOAD
+  GRANT_ACCESS
+  REVOKE_ACCESS
+  DELETE
+}
+
+enum MedicalRecordAccessStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  REVOKED
+}
+
+enum PrescriptionAccessStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  REVOKED
+}
+
+enum DonorContactRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+  COMPLETED
+}
+
+enum DoseStatus {
+  PENDING
+  TAKEN
+  SKIPPED
+  MISSED
+  SNOOZED
+}
+
+enum MedicationEventType {
+  REMINDER_CREATED
+  TAKEN
+  SKIPPED
+  MISSED
+  SNOOZED
+}
+
+enum UrgencyLevel {
+  NORMAL
+  URGENT
+  CRITICAL
+}
+
+enum DonorRequestStatus {
+  PENDING
+  NOTIFYING
+  RESPONDED
+  ACCEPTED
+  CONTACTED
+  FULFILLED
+  EXPIRED
+  CANCELLED
+}
+
+enum DonorResponseStatus {
+  NOTIFIED
+  ACCEPTED
+  DECLINED
+  LATER
+  WITHDRAWN
+  CONTACTED
+  COMPLETED
+}
+
+enum ConversationType {
+  DIRECT
+  CARE_TEAM
+  DONOR_COORDINATION
+  APPOINTMENT
+}
+
+model User {
+  id                   String    @id @default(uuid())
+  email                String    @unique
+  phone                String
+  passwordHash         String
+  fullName             String
+  role                 UserRole
+  profileImageUrl      String?
+  emailVerified        Boolean   @default(false)
+  emailVerifyToken     String?
+  emailVerifyExpires   DateTime?
+  resetPasswordToken   String?
+  resetPasswordExpires DateTime?
+  isActive             Boolean   @default(true)
+  lastLoginAt          DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  patientProfile   PatientProfile?
+  doctorProfile    DoctorProfile?
+  donorProfile     DonorProfile?
+  caretakerProfile CaretakerProfile?
+
+  refreshTokens RefreshToken[]
+
+  doctorPatients  PatientDoctorRelationship[] @relation("DoctorToPatient")
+  patientDoctors  PatientDoctorRelationship[] @relation("PatientToDoctor")
+
+  patientCaretakers CaretakerPatientRelationship[] @relation("PatientToCaretaker")
+  caretakerPatients CaretakerPatientRelationship[] @relation("CaretakerToPatient")
+
+  doctorSlots         AppointmentSlot[] @relation("DoctorSlots")
+  patientAppointments Appointment[]     @relation("PatientAppointments")
+  doctorAppointments  Appointment[]     @relation("DoctorAppointments")
+
+  patientRecords      MedicalRecord[]       @relation("PatientRecords")
+  uploadedRecords     MedicalRecord[]       @relation("UploadedRecords")
+  recordAccesses      MedicalRecordAccess[] @relation("UserRecordAccess")
+  grantedRecordAccess MedicalRecordAccess[] @relation("GrantedRecordAccess")
+  recordAudits        MedicalRecordAudit[]
+  prescriptionAccessRequests PrescriptionAccess[] @relation("PrescriptionAccessRequester")
+  prescriptionAccessGrants   PrescriptionAccess[] @relation("PrescriptionAccessGrantedBy")
+  prescriptionAccessPatients PrescriptionAccess[] @relation("PrescriptionAccessPatient")
+
+  patientPrescriptions Prescription[]       @relation("PatientPrescriptions")
+  doctorPrescriptions  Prescription[]       @relation("DoctorPrescriptions")
+  medicationSchedules  MedicationSchedule[] @relation("PatientSchedules")
+  addedSchedules       MedicationSchedule[] @relation("AddedSchedules")
+  patientDoses         MedicationDose[]     @relation("PatientDoses")
+  recordedDoses        MedicationDose[]     @relation("RecordedDoses")
+  medicationEvents     MedicationEvent[]
+
+  patientDonorRequests  DonorRequest[]    @relation("PatientDonorRequests")
+  doctorDonorRequests   DonorRequest[]    @relation("DoctorDonorRequests")
+  createdDonorRequests  DonorRequest[]    @relation("CreatedDonorRequests")
+  donorResponses        DonorResponse[]   @relation("DonorResponses")
+  donorContactRequestsReceived DonorContactRequest[] @relation("DonorContactRequestDonor")
+  donorContactRequestsSent DonorContactRequest[] @relation("DonorContactRequestRequester")
+  donationHistories     DonationHistory[] @relation("DonorHistories")
+  verifiedDonations     DonationHistory[] @relation("DoctorVerifiedDonations")
+
+  createdConversations    Conversation[]            @relation("CreatedConversations")
+  conversationMemberships ConversationParticipant[]
+  sentMessages            Message[]
+
+  notifications     Notification[]
+  emergencyContacts EmergencyContact[]
+  auditLogs         AuditLog[]
+
+  @@index([role])
+  @@index([email])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  userAgent String?
+  ipAddress String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Location {
+  id         String         @id @default(uuid())
+  address    String
+  city       String?
+  state      String?
+  country    String?
+  postalCode String?
+  latitude   Float?
+  longitude  Float?
+  source     LocationSource @default(MANUAL)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  patients   PatientProfile[]
+  doctors    DoctorProfile[]
+  donors     DonorProfile[]
+  caretakers CaretakerProfile[]
+}
+
+model PatientProfile {
+  id           String      @id @default(uuid())
+  userId       String      @unique
+  dateOfBirth  DateTime?
+  age          Int?
+  bloodGroup   BloodGroup?
+  gender       String?
+  allergies    String?
+  medicalNotes String?
+  locationId   String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+}
+
+model DoctorProfile {
+  id                  String   @id @default(uuid())
+  userId              String   @unique
+  specialization      String
+  qualifications      String
+  experienceYears     Int
+  registrationNumber  String
+  registrationCouncil String?
+  hospitalName        String
+  clinicAddress       String?
+  consultationFee     Float    @default(0)
+  bio                 String?
+  isVerified          Boolean  @default(false)
+  locationId          String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location     Location?           @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  verification DoctorVerification?
+
+  @@index([specialization])
+  @@index([isVerified])
+}
+
+model DoctorVerification {
+  id                 String             @id @default(uuid())
+  doctorProfileId    String             @unique
+  registrationNumber String
+  issuingAuthority   String?
+  documentUrl        String?
+  status             VerificationStatus @default(PENDING)
+  notes              String?
+  verifiedAt         DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  doctorProfile DoctorProfile @relation(fields: [doctorProfileId], references: [id], onDelete: Cascade)
+}
+
+model DonorProfile {
+  id                     String        @id @default(uuid())
+  userId                 String        @unique
+  bloodGroup             BloodGroup
+  donationType           DonationType  @default(BLOOD)
+  isAvailable            Boolean       @default(true)
+  availabilityNote       String?
+  preferredContact       ContactMethod @default(IN_APP)
+  allowPhoneSharing      Boolean       @default(false)
+  consentBloodDonation   Boolean       @default(true)
+  consentOrganInterest   Boolean       @default(false)
+  consentOrganVisibility Boolean       @default(false)
+  consentOrganContact    Boolean       @default(false)
+  organPreferences       String[]
+  lastDonationDate       DateTime?
+  medicalEligibilityNote String?
+  locationId             String?
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+
+  @@index([bloodGroup, isAvailable])
+}
+
+model CaretakerProfile {
+  id                  String   @id @default(uuid())
+  userId              String   @unique
+  defaultRelationship String
+  bio                 String?
+  locationId          String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+}
+
+model PatientDoctorRelationship {
+  id        String             @id @default(uuid())
+  patientId String
+  doctorId  String
+  status    RelationshipStatus @default(ACTIVE)
+  source    String             @default("APPOINTMENT")
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  patient User @relation("PatientToDoctor", fields: [patientId], references: [id], onDelete: Cascade)
+  doctor  User @relation("DoctorToPatient", fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([patientId, doctorId])
+  @@index([doctorId])
+}
+
+model CaretakerPatientRelationship {
+  id           String             @id @default(uuid())
+  patientId    String
+  caretakerId  String
+  relationship String
+  status       RelationshipStatus @default(PENDING)
+  invitedBy    UserRole
+  inviteCode   String?            @unique
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  patient     User                 @relation("PatientToCaretaker", fields: [patientId], references: [id], onDelete: Cascade)
+  caretaker   User                 @relation("CaretakerToPatient", fields: [caretakerId], references: [id], onDelete: Cascade)
+  permissions CaretakerPermission?
+
+  @@unique([patientId, caretakerId])
+  @@index([caretakerId, status])
+}
+
+model CaretakerPermission {
+  id                      String   @id @default(uuid())
+  relationshipId          String   @unique
+  viewAppointments        Boolean  @default(true)
+  manageAppointments      Boolean  @default(false)
+  viewMedications         Boolean  @default(true)
+  recordMedicationTaken   Boolean  @default(false)
+  viewMedicalRecords      Boolean  @default(false)
+  viewPrescriptions       Boolean  @default(true)
+  assistDonorRequests     Boolean  @default(false)
+  viewDoctorCommunication Boolean  @default(false)
+  receiveEmergencyAlerts  Boolean  @default(true)
+  updatedAt               DateTime @updatedAt
+
+  relationship CaretakerPatientRelationship @relation(fields: [relationshipId], references: [id], onDelete: Cascade)
+}
+
+model DoctorAvailability {
+  id               String   @id @default(uuid())
+  doctorId         String
+  dayOfWeek        Int
+  startTime        String
+  endTime          String
+  slotDurationMins Int      @default(30)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([doctorId])
+}
+
+model AppointmentSlot {
+  id           String     @id @default(uuid())
+  doctorId     String
+  date         DateTime
+  startTime    DateTime
+  endTime      DateTime
+  durationMins Int        @default(30)
+  status       SlotStatus @default(AVAILABLE)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  doctor             User          @relation("DoctorSlots", fields: [doctorId], references: [id], onDelete: Cascade)
+  appointments       Appointment[] @relation("SlotAppointments")
+  activeAppointment  Appointment?  @relation("ActiveSlotAppointment")
+
+  @@index([doctorId, startTime, status])
+}
+
+model Appointment {
+  id                 String            @id @default(uuid())
+  slotId             String
+  activeSlotId       String?           @unique
+  patientId          String
+  doctorId           String
+  bookedById         String
+  status             AppointmentStatus @default(PENDING)
+  reason             String?
+  rejectionReason    String?
+  cancellationReason String?
+  consultationNotes  String?
+  followUpDate       DateTime?
+  rescheduleNote     String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  slot          AppointmentSlot  @relation("SlotAppointments", fields: [slotId], references: [id], onDelete: Restrict)
+  activeSlot    AppointmentSlot? @relation("ActiveSlotAppointment", fields: [activeSlotId], references: [id], onDelete: SetNull)
+  patient       User             @relation("PatientAppointments", fields: [patientId], references: [id], onDelete: Cascade)
+  doctor        User             @relation("DoctorAppointments", fields: [doctorId], references: [id], onDelete: Cascade)
+  prescriptions Prescription[]
+
+  @@index([patientId, status])
+  @@index([doctorId, status])
+  @@index([slotId])
+}
+
+model MedicalRecord {
+  id              String          @id @default(uuid())
+  patientId       String
+  uploadedById    String
+  title           String
+  category        RecordCategory  @default(OTHER)
+  description     String?
+  fileName        String
+  mimeType        String
+  fileSize        Int
+  storageProvider StorageProvider @default(LOCAL)
+  storageKey      String
+  fileUrl         String?
+  recordDate      DateTime        @default(now())
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  patient    User                  @relation("PatientRecords", fields: [patientId], references: [id], onDelete: Cascade)
+  uploadedBy User                  @relation("UploadedRecords", fields: [uploadedById], references: [id], onDelete: Restrict)
+  accessList MedicalRecordAccess[]
+  audits     MedicalRecordAudit[]
+
+  @@index([patientId, category])
+}
+
+model MedicalRecordAccess {
+  id          String                    @id @default(uuid())
+  recordId    String
+  userId      String
+  grantedById String
+  canView     Boolean                   @default(false)
+  status      MedicalRecordAccessStatus @default(PENDING)
+  reason      String?
+  expiresAt   DateTime?
+  requestedAt DateTime                  @default(now())
+  grantedAt   DateTime?
+  revokedAt   DateTime?
+
+  record    MedicalRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  user      User          @relation("UserRecordAccess", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User          @relation("GrantedRecordAccess", fields: [grantedById], references: [id], onDelete: Cascade)
+
+  @@unique([recordId, userId])
+  @@index([userId, canView])
+}
+
+model MedicalRecordAudit {
+  id           String            @id @default(uuid())
+  recordId     String
+  accessedById String
+  action       RecordAuditAction
+  ipAddress    String?
+  createdAt    DateTime          @default(now())
+
+  record     MedicalRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  accessedBy User          @relation(fields: [accessedById], references: [id], onDelete: Cascade)
+
+  @@index([recordId, createdAt])
+}
+
+model Prescription {
+  id                   String    @id @default(uuid())
+  patientId            String
+  doctorId             String
+  appointmentId        String?
+  diagnosis            String?
+  notes                String?
+  version              Int       @default(1)
+  parentPrescriptionId String?
+  isLatest             Boolean   @default(true)
+  validUntil           DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  patient     User               @relation("PatientPrescriptions", fields: [patientId], references: [id], onDelete: Cascade)
+  doctor      User               @relation("DoctorPrescriptions", fields: [doctorId], references: [id], onDelete: Cascade)
+  appointment Appointment?       @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  parent      Prescription?      @relation("PrescriptionVersions", fields: [parentPrescriptionId], references: [id], onDelete: SetNull)
+  revisions   Prescription[]     @relation("PrescriptionVersions")
+  items       PrescriptionItem[]
+  accessGrants PrescriptionAccess[]
+
+  @@index([patientId, isLatest])
+  @@index([doctorId])
+}
+
+model PrescriptionAccess {
+  id             String                 @id @default(uuid())
+  patientId      String
+  requesterId    String
+  grantedById    String
+  prescriptionId String?
+  status         PrescriptionAccessStatus @default(PENDING)
+  reason         String
+  expiresAt      DateTime?
+  requestedAt    DateTime               @default(now())
+  grantedAt      DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  patient      User          @relation("PrescriptionAccessPatient", fields: [patientId], references: [id], onDelete: Cascade)
+  requester    User          @relation("PrescriptionAccessRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  grantedBy    User          @relation("PrescriptionAccessGrantedBy", fields: [grantedById], references: [id], onDelete: Cascade)
+  prescription Prescription? @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, status])
+  @@index([requesterId, status])
+  @@index([prescriptionId])
+}
+
+model PrescriptionItem {
+  id             String   @id @default(uuid())
+  prescriptionId String
+  medicineName   String
+  dosage         String
+  frequency      String
+  durationDays   Int
+  instructions   String?
+  reminderTimes  String[]
+
+  prescription Prescription         @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  schedules    MedicationSchedule[]
+}
+
+model MedicationSchedule {
+  id                    String    @id @default(uuid())
+  patientId             String
+  prescriptionItemId    String?
+  addedById             String
+  medicineName          String
+  dosage                String
+  frequency             String
+  startDate             DateTime
+  endDate               DateTime?
+  reminderTimes         String[]
+  instructions          String?
+  prescribingDoctorName String?
+  isActive              Boolean   @default(true)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  patient          User              @relation("PatientSchedules", fields: [patientId], references: [id], onDelete: Cascade)
+  prescriptionItem PrescriptionItem? @relation(fields: [prescriptionItemId], references: [id], onDelete: SetNull)
+  addedBy          User              @relation("AddedSchedules", fields: [addedById], references: [id], onDelete: Restrict)
+  doses            MedicationDose[]
+
+  @@index([patientId, isActive])
+}
+
+model MedicationDose {
+  id           String     @id @default(uuid())
+  scheduleId   String
+  patientId    String
+  scheduledFor DateTime
+  status       DoseStatus @default(PENDING)
+  snoozedUntil DateTime?
+  respondedAt  DateTime?
+  recordedById String?
+  notes        String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  schedule   MedicationSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  patient    User               @relation("PatientDoses", fields: [patientId], references: [id], onDelete: Cascade)
+  recordedBy User?              @relation("RecordedDoses", fields: [recordedById], references: [id], onDelete: SetNull)
+  events     MedicationEvent[]
+
+  @@unique([scheduleId, scheduledFor])
+  @@index([patientId, scheduledFor, status])
+}
+
+model MedicationEvent {
+  id        String              @id @default(uuid())
+  doseId    String
+  patientId String
+  actorId   String
+  eventType MedicationEventType
+  details   String?
+  createdAt DateTime            @default(now())
+
+  dose  MedicationDose @relation(fields: [doseId], references: [id], onDelete: Cascade)
+  actor User           @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, createdAt])
+}
+
+model DonorRequest {
+  id                     String             @id @default(uuid())
+  patientId              String?
+  doctorId               String?
+  createdById            String
+  requestedBloodGroup    BloodGroup
+  unitsNeeded            Int                @default(1)
+  hospitalName           String
+  hospitalAddress        String?
+  city                   String?
+  latitude               Float?
+  longitude              Float?
+  urgency                UrgencyLevel       @default(NORMAL)
+  neededBy               DateTime?
+  clinicalNotes          String?
+  requestedDonationCategory String?
+  requestInformation     String?
+  doctorContact          String?
+  status                 DonorRequestStatus @default(PENDING)
+  expiresAt              DateTime?
+  isOrganInterestInquiry Boolean            @default(false)
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  patient       User?           @relation("PatientDonorRequests", fields: [patientId], references: [id], onDelete: SetNull)
+  doctor        User?           @relation("DoctorDonorRequests", fields: [doctorId], references: [id], onDelete: SetNull)
+  createdBy     User            @relation("CreatedDonorRequests", fields: [createdById], references: [id], onDelete: Cascade)
+  responses     DonorResponse[]
+  donations     DonationHistory[]
+  conversations Conversation[]
+
+  @@index([status, urgency])
+  @@index([requestedBloodGroup, status])
+}
+
+model DonorResponse {
+  id                    String              @id @default(uuid())
+  requestId             String
+  donorId               String
+  status                DonorResponseStatus @default(NOTIFIED)
+  consentToShareContact Boolean             @default(false)
+  message               String?
+  respondedAt           DateTime?
+  updatedAt             DateTime            @updatedAt
+
+  request DonorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  donor   User         @relation("DonorResponses", fields: [donorId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, donorId])
+  @@index([donorId, status])
+}
+
+model DonorContactRequest {
+  id          String                   @id @default(uuid())
+  donorId     String
+  requesterId String
+  reason      String
+  status      DonorContactRequestStatus @default(PENDING)
+  message     String?
+  createdAt   DateTime                 @default(now())
+  respondedAt DateTime?
+  updatedAt   DateTime                 @updatedAt
+
+  donor     User @relation("DonorContactRequestDonor", fields: [donorId], references: [id], onDelete: Cascade)
+  requester User @relation("DonorContactRequestRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  conversations Conversation[]
+
+  @@index([donorId, status])
+  @@index([requesterId, status])
+}
+
+model DonationHistory {
+  id                 String       @id @default(uuid())
+  donorId            String
+  requestId          String?
+  donationType       DonationType @default(BLOOD)
+  bloodGroup         BloodGroup
+  units              Int          @default(1)
+  hospitalName       String
+  donatedAt          DateTime     @default(now())
+  verifiedByDoctorId String?
+  notes              String?
+  createdAt          DateTime     @default(now())
+
+  donor            User          @relation("DonorHistories", fields: [donorId], references: [id], onDelete: Cascade)
+  request          DonorRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  verifiedByDoctor User?         @relation("DoctorVerifiedDonations", fields: [verifiedByDoctorId], references: [id], onDelete: SetNull)
+
+  @@index([donorId, donatedAt])
+}
+
+model Conversation {
+  id             String           @id @default(uuid())
+  type           ConversationType @default(DIRECT)
+  title          String?
+  patientId      String?
+  donorRequestId String?
+  donorContactRequestId String? @unique
+  createdById    String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  createdBy    User                      @relation("CreatedConversations", fields: [createdById], references: [id], onDelete: Cascade)
+  donorRequest DonorRequest?             @relation(fields: [donorRequestId], references: [id], onDelete: SetNull)
+  donorContactRequest DonorContactRequest? @relation(fields: [donorContactRequestId], references: [id], onDelete: SetNull)
+  participants ConversationParticipant[]
+  messages     Message[]
+
+  @@index([patientId])
+  @@index([donorRequestId])
+}
+
+model ConversationParticipant {
+  id             String    @id @default(uuid())
+  conversationId String
+  userId         String
+  roleInChat     UserRole
+  joinedAt       DateTime  @default(now())
+  lastReadAt     DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id             String   @id @default(uuid())
+  conversationId String
+  senderId       String
+  content        String
+  attachmentUrl  String?
+  attachmentName String?
+  attachmentMime String?
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model Notification {
+  id         String    @id @default(uuid())
+  userId     String
+  type       String
+  title      String
+  body       String
+  entityType String?
+  entityId   String?
+  isRead     Boolean   @default(false)
+  readAt     DateTime?
+  dedupeKey  String?   @unique
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model EmergencyContact {
+  id                     String   @id @default(uuid())
+  patientId              String
+  name                   String
+  relationship           String
+  phone                  String
+  email                  String?
+  isPrimary              Boolean  @default(false)
+  emergencyServiceNumber String   @default("112")
+  instructions           String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  patient User @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  actorId      String?
+  action       String
+  resourceType String
+  resourceId   String?
+  metadata     Json?
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([resourceType, resourceId])
+}

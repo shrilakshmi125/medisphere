@@ -1,0 +1,53 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  }
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+}
+
+.navy-gradient {
+  background: linear-gradient(135deg, #071426 0%, #0d2547 45%, #113a5d 100%);
+}
+
+.brand-gradient {
+  background: linear-gradient(135deg, #0d9488 0%, #0f2744 55%, #7c3aed 100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-page-enter {
+    animation: dashboard-page-enter 180ms ease-out both;
+  }
+
+  .dashboard-hero {
+    transition: box-shadow 180ms ease, transform 180ms ease;
+  }
+
+  .dashboard-hero:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 16px 35px rgba(15, 39, 68, 0.08);
+  }
+
+  @keyframes dashboard-page-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
