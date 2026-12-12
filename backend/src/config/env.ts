@@ -10,6 +10,8 @@ export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   isProd: process.env.NODE_ENV === 'production',
   isTest: process.env.NODE_ENV === 'test',
+  demoDoctorPledgeAccess:
+    process.env.DEMO_DOCTOR_PLEDGE_ACCESS === 'true' && process.env.NODE_ENV !== 'production',
   port: Number(process.env.PORT ?? 5000),
   frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:5173',
   corsOrigins: (process.env.CORS_ORIGINS ?? 'http://localhost:5173')

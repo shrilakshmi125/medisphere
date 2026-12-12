@@ -13,9 +13,11 @@ import {
   caretakerPermissionsSchema,
   createDonorRequestSchema,
   donorResponseSchema,
+  updateDonorRequestStatusSchema,
   donorContactRequestSchema,
   donorContactDecisionSchema,
   donorContactStatusSchema,
+  organPledgeSchema,
   updateLocationSchema
 } from '../validation/schemas.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -60,6 +62,7 @@ donorRouter.post(
 donorRouter.patch(
   '/requests/:id/status',
   authorizeRoles(UserRole.DOCTOR, UserRole.PATIENT, UserRole.CARETAKER),
+  validateBody(updateDonorRequestStatusSchema),
   asyncHandler(donors.updateDonorRequestStatus)
 );
 donorRouter.delete(
@@ -77,6 +80,27 @@ donorRouter.post(
   '/history',
   authorizeRoles(UserRole.DONOR),
   asyncHandler(donors.addDonationHistoryEntry)
+);
+donorRouter.delete(
+  '/history/:id',
+  authorizeRoles(UserRole.DONOR),
+  asyncHandler(donors.deleteDonationHistoryEntry)
+);
+donorRouter.delete(
+  '/organ-pledge',
+  authorizeRoles(UserRole.DONOR),
+  asyncHandler(donors.withdrawOrganPledge)
+);
+donorRouter.get(
+  '/organ-pledge',
+  authorizeRoles(UserRole.DONOR),
+  asyncHandler(donors.getOrganPledge)
+);
+donorRouter.put(
+  '/organ-pledge',
+  authorizeRoles(UserRole.DONOR),
+  validateBody(organPledgeSchema),
+  asyncHandler(donors.updateOrganPledge)
 );
 
 export const caretakerRouter = Router();

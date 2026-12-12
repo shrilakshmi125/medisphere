@@ -10,6 +10,16 @@ import {
   UserRole
 } from '@prisma/client';
 
+const calendarDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}, 'Enter a valid calendar date');
+
+const reminderTimeSchema = z.string().regex(/^\d{2}:\d{2}$/).refine((value) => {
+  const [hour, minute] = value.split(':').map(Number);
+  return hour <= 23 && minute <= 59;
+}, 'Enter a valid 24-hour time');
+
 export const locationInputSchema = z
   .object({
     address: z.string().min(2).max(300),
@@ -134,6 +144,26 @@ export const loginSchema = z.object({
   password: z.string().min(1)
 });
 
+export const updateProfileSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(120).optional(),
+    phone: z.string().trim().min(7).max(25).optional(),
+    profileImageUrl: z.string().url().optional().nullable(),
+    location: locationInputSchema,
+    profileData: z.record(z.unknown()).optional()
+  })
+  .strict();
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z
+    .string()
+    .min(8)
+    .max(100)
+    .regex(/[A-Za-z]/, 'Password must contain a letter')
+    .regex(/[0-9]/, 'Password must contain a number')
+});
+
 export const createSlotsSchema = z.object({
   date: z.string().min(8),
   startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM format'),
@@ -158,6 +188,7 @@ export const updateAppointmentStatusSchema = z.object({
 export const createPrescriptionSchema = z.object({
   patientId: z.string().uuid(),
   appointmentId: z.string().uuid().optional().nullable(),
+  status: z.enum(['DRAFT', 'ISSUED']).default('ISSUED'),
   diagnosis: z.string().max(500).optional().nullable(),
   notes: z.string().max(1500).optional().nullable(),
   validUntil: z.string().optional().nullable(),
@@ -170,10 +201,37 @@ export const createPrescriptionSchema = z.object({
         frequency: z.string().trim().min(1).max(100),
         durationDays: z.coerce.number().int().min(1).max(365),
         instructions: z.string().max(500).optional().nullable(),
-        reminderTimes: z.array(z.string().regex(/^\d{2}:\d{2}$/)).default([])
+        reminderTimes: z.array(reminderTimeSchema).default([])
       })
     )
     .min(1)
+});
+
+export const updatePrescriptionSchema = z.object({
+  status: z.enum(['DRAFT', 'ISSUED']).optional(),
+  diagnosis: z.string().max(500).optional().nullable(),
+  notes: z.string().max(1500).optional().nullable(),
+  validUntil: z.string().optional().nullable(),
+  items: z
+    .array(
+      z.object({
+        medicineName: z.string().trim().min(1).max(150),
+        dosage: z.string().trim().min(1).max(100),
+        frequency: z.string().trim().min(1).max(100),
+        durationDays: z.coerce.number().int().min(1).max(365),
+        instructions: z.string().max(500).optional().nullable(),
+        reminderTimes: z.array(reminderTimeSchema).default([])
+      })
+    )
+    .min(1)
+    .optional()
+});
+
+export const doctorVerificationSubmitSchema = z.object({
+  registrationNumber: z.string().trim().min(3).max(80),
+  issuingAuthority: z.string().trim().min(2).max(150),
+  documentUrl: z.string().trim().max(500).optional().nullable(),
+  notes: z.string().max(500).optional().nullable()
 });
 
 export const requestPrescriptionAccessSchema = z.object({
@@ -192,16 +250,20 @@ export const createMedicationScheduleSchema = z.object({
   prescriptionItemId: z.string().uuid().optional().nullable(),
   medicineName: z.string().trim().min(1).max(150),
   dosage: z.string().trim().min(1).max(100),
+  numberOfTablets: z.coerce.number().int().min(1).max(20).default(1),
   frequency: z.string().trim().min(1).max(100),
-  startDate: z.string().min(8),
-  endDate: z.string().optional().nullable(),
-  reminderTimes: z.array(z.string().regex(/^\d{2}:\d{2}$/)).min(1),
+  startDate: calendarDateSchema,
+  endDate: calendarDateSchema.optional().nullable(),
+  reminderTimes: z.array(reminderTimeSchema).min(1).refine(
+    (times) => new Set(times).size === times.length,
+    'Reminder times must be unique'
+  ),
   instructions: z.string().max(500).optional().nullable(),
   prescribingDoctorName: z.string().max(150).optional().nullable()
 });
 
 export const doseActionSchema = z.object({
-  action: z.enum(['TAKEN', 'SKIPPED', 'SNOOZED']),
+  action: z.enum(['TAKEN', 'MISSED', 'SKIPPED', 'SNOOZED']),
   snoozeMinutes: z.coerce.number().int().min(5).max(120).optional(),
   notes: z.string().max(300).optional().nullable()
 });
@@ -226,9 +288,24 @@ export const createDonorRequestSchema = z.object({
 });
 
 export const donorResponseSchema = z.object({
-  status: z.nativeEnum(DonorResponseStatus),
+  status: z.enum(['ACCEPTED', 'DECLINED', 'LATER']),
   consentToShareContact: z.boolean().default(false),
   message: z.string().max(500).optional().nullable()
+}).superRefine((response, context) => {
+  if (response.consentToShareContact && response.status !== 'ACCEPTED') {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Contact details can only be shared when accepting a request',
+      path: ['consentToShareContact']
+    });
+  }
+});
+
+export const updateDonorRequestStatusSchema = z.object({
+  status: z.enum(['CONTACTED', 'FULFILLED', 'CANCELLED']),
+  donorId: z.string().uuid().optional(),
+  unitsDonated: z.coerce.number().int().min(1).max(20).optional(),
+  notes: z.string().max(500).optional()
 });
 
 export const donorContactRequestSchema = z.object({
@@ -243,6 +320,14 @@ export const donorContactDecisionSchema = z.object({
 
 export const donorContactStatusSchema = z.object({
   action: z.enum(['WITHDRAW', 'COMPLETE'])
+});
+
+export const organPledgeSchema = z.object({
+  categories: z.array(z.string().trim().min(2).max(60)).min(1).max(20),
+  consentVisibility: z.boolean(),
+  consentContact: z.boolean(),
+  preferredContact: z.nativeEnum(ContactMethod),
+  allowPhoneSharing: z.boolean()
 });
 
 export const caretakerPermissionsSchema = z.object({

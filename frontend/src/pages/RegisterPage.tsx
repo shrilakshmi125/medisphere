@@ -12,8 +12,9 @@ import {
 import { api, getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { BrandLogo } from '../components/ui/Common';
+import { BrandLogo, FeatureImage } from '../components/ui/Common';
 import { AuthUser, BloodGroup, BLOOD_GROUP_LABELS, UserRole } from '../types';
+import { ASSETS } from '../assets';
 
 const ROLE_OPTIONS: Array<{
   role: UserRole;
@@ -191,6 +192,12 @@ export function RegisterPage() {
   return (
     <div className="min-h-screen navy-gradient py-10 px-4">
       <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-2xl p-6 sm:p-10 border border-slate-200">
+        <FeatureImage
+          src={ASSETS.register}
+          alt="Join the four-role MediSphere healthcare ecosystem"
+          containerClassName="mb-6"
+          className="max-h-48 object-contain py-3"
+        />
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <Link to="/">
             <BrandLogo />

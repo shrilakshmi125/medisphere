@@ -13,7 +13,8 @@ import {
   recordAccessRequestSchema,
   recordAccessUpdateSchema,
   requestPrescriptionAccessSchema,
-  updatePrescriptionAccessSchema
+  updatePrescriptionAccessSchema,
+  updatePrescriptionSchema
 } from '../validation/schemas.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
@@ -42,7 +43,7 @@ medicalRecordRouter.patch(
 );
 medicalRecordRouter.delete(
   '/:id',
-  authorizeRoles(UserRole.PATIENT),
+  authorizeRoles(UserRole.PATIENT, UserRole.CARETAKER),
   asyncHandler(records.deleteMedicalRecord)
 );
 
@@ -68,10 +69,22 @@ prescriptionRouter.post(
   validateBody(createPrescriptionSchema),
   asyncHandler(prescriptions.createPrescription)
 );
+prescriptionRouter.patch(
+  '/:id',
+  authorizeRoles(UserRole.DOCTOR),
+  validateBody(updatePrescriptionSchema),
+  asyncHandler(prescriptions.updatePrescription)
+);
+prescriptionRouter.delete(
+  '/:id',
+  authorizeRoles(UserRole.DOCTOR),
+  asyncHandler(prescriptions.deleteOrArchivePrescription)
+);
 
 export const medicationRouter = Router();
 medicationRouter.use(authenticate);
 medicationRouter.get('/', asyncHandler(medications.listMedicationData));
+medicationRouter.get('/due', asyncHandler(medications.getDueMedicationDoses));
 medicationRouter.post(
   '/schedules',
   authorizeRoles(UserRole.PATIENT, UserRole.CARETAKER),
@@ -80,8 +93,13 @@ medicationRouter.post(
 );
 medicationRouter.patch(
   '/schedules/:id/toggle',
-  authorizeRoles(UserRole.PATIENT),
+  authorizeRoles(UserRole.PATIENT, UserRole.CARETAKER),
   asyncHandler(medications.toggleScheduleStatus)
+);
+medicationRouter.delete(
+  '/schedules/:id',
+  authorizeRoles(UserRole.PATIENT, UserRole.CARETAKER),
+  asyncHandler(medications.deleteMedicationSchedule)
 );
 medicationRouter.post(
   '/doses/:doseId/action',

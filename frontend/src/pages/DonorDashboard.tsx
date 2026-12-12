@@ -19,15 +19,18 @@ import {
 } from 'recharts';
 import { api, getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useSocket } from '../context/SocketContext';
 import { useToast } from '../context/ToastContext';
 import { DashboardLayout, NavTab } from '../components/layout/DashboardLayout';
-import { EmptyState, StatusBadge } from '../components/ui/Common';
+import { ConfirmDialog, EmptyState, FeatureImage, StatusBadge } from '../components/ui/Common';
 import { MessagingPanel } from '../components/shared/MessagingPanel';
 import { ProfileSettingsPanel } from '../components/shared/ProfileSettingsPanel';
 import { BloodGroup, BLOOD_GROUP_LABELS } from '../types';
+import { ASSETS } from '../assets';
 
 export function DonorDashboard() {
   const { user, refreshUser } = useAuth();
+  const { socket } = useSocket();
   const { toast } = useToast();
   const [tab, setTab] = useState('overview');
 
@@ -76,6 +79,24 @@ export function DonorDashboard() {
     createdAt: string;
     requester: { id: string; fullName: string; role: string };
   }>>([]);
+  const [organPledge, setOrganPledge] = useState<{
+    id: string;
+    status: 'ACTIVE' | 'WITHDRAWN';
+    categories: string[];
+    consentVisibility: boolean;
+    consentContact: boolean;
+    preferredContact: 'IN_APP' | 'EMAIL' | 'PHONE';
+    allowPhoneSharing: boolean;
+    events?: Array<{
+      id: string;
+      action: string;
+      createdAt: string;
+    }>;
+  } | null>(null);
+  const [withdrawPledgeConfirmOpen, setWithdrawPledgeConfirmOpen] = useState(false);
+  const [responseToWithdraw, setResponseToWithdraw] = useState<string | null>(null);
+  const [historyToDelete, setHistoryToDelete] = useState<(typeof history)[number] | null>(null);
+  const [historyFilter, setHistoryFilter] = useState<'ALL' | 'BLOOD' | 'ORGAN' | 'BOTH'>('ALL');
 
   const [responseNotes, setResponseNotes] = useState<Record<string, string>>({});
   const [shareContactChoice, setShareContactChoice] = useState<Record<string, boolean>>({});
@@ -83,7 +104,14 @@ export function DonorDashboard() {
   // Manual donation history form
   const [histHospital, setHistHospital] = useState('');
   const [histUnits, setHistUnits] = useState('1');
-  const [histDate, setHistDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [histDate, setHistDate] = useState(() =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date())
+  );
 
   // Organ interest preferences
   const [organConsent, setOrganConsent] = useState(
@@ -107,16 +135,18 @@ export function DonorDashboard() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [anRes, reqRes, histRes, organReqRes] = await Promise.all([
+      const [anRes, reqRes, histRes, organReqRes, pledgeRes] = await Promise.all([
         api.get('/analytics/dashboard'),
         api.get('/donors/requests'),
         api.get('/donors/history'),
-        api.get('/donors/organ-requests')
+        api.get('/donors/organ-requests'),
+        api.get('/donors/organ-pledge')
       ]);
       setAnalytics(anRes.data);
       setRequests(reqRes.data.requests);
       setHistory(histRes.data.history);
       setOrganContactRequests(organReqRes.data.requests);
+      setOrganPledge(pledgeRes.data.pledge);
     } catch (err) {
       toast('Failed to load donor data', 'error', getErrorMessage(err));
     }
@@ -125,6 +155,19 @@ export function DonorDashboard() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const refreshDonorRequests = (notification: { entityType?: string }) => {
+      if (notification.entityType === 'DonorRequest') {
+        void loadAll();
+      }
+    };
+    socket.on('notification:new', refreshDonorRequests);
+    return () => {
+      socket.off('notification:new', refreshDonorRequests);
+    };
+  }, [loadAll, socket]);
 
   const handleToggleAvailability = async () => {
     try {
@@ -170,9 +213,14 @@ export function DonorDashboard() {
 
   const handleAddHistory = async (e: React.FormEvent) => {
     e.preventDefault();
+    const bloodGroup = user?.donorProfile?.bloodGroup;
+    if (!bloodGroup) {
+      toast('Could not record donation', 'error', 'Your donor blood group is unavailable.');
+      return;
+    }
     try {
       await api.post('/donors/history', {
-        bloodGroup: user?.donorProfile?.bloodGroup ?? 'O_POS',
+        bloodGroup,
         units: Number(histUnits),
         hospitalName: histHospital,
         donatedAt: histDate
@@ -186,25 +234,70 @@ export function DonorDashboard() {
   };
 
   const handleSaveOrganPreferences = async () => {
+    if (organConsent && organPrefs.length === 0) {
+      toast('Select at least one organ category', 'warning');
+      return;
+    }
     if (!organConsent) {
       setOrganVisibility(false);
       setOrganContactConsent(false);
     }
     try {
-      await api.patch('/auth/profile', {
-        profileData: {
-          consentOrganInterest: organConsent,
-          organPreferences: organPrefs,
-          consentOrganVisibility: organConsent && organVisibility,
-          consentOrganContact: organConsent && organVisibility && organContactConsent,
+      if (!organConsent) {
+        await api.delete('/donors/organ-pledge');
+      } else {
+        await api.put('/donors/organ-pledge', {
+          categories: organPrefs,
+          consentVisibility: organVisibility,
+          consentContact: organContactConsent,
           preferredContact,
           allowPhoneSharing: preferredContact === 'PHONE' && allowPhoneSharing
-        }
-      });
+        });
+      }
       await refreshUser();
+      await loadAll();
       toast('Organ donation interest preferences updated', 'success');
     } catch (err) {
       toast('Could not update preferences', 'error', getErrorMessage(err));
+    }
+  };
+
+  const handleWithdrawOrganPledge = async () => {
+    try {
+      await api.delete('/donors/organ-pledge');
+      setWithdrawPledgeConfirmOpen(false);
+      setOrganConsent(false);
+      setOrganPrefs([]);
+      setOrganVisibility(false);
+      setOrganContactConsent(false);
+      await refreshUser();
+      await loadAll();
+      toast('Organ pledge withdrawn', 'success');
+    } catch (err) {
+      toast('Could not withdraw organ pledge', 'error', getErrorMessage(err));
+    }
+  };
+
+  const handleWithdrawResponse = async (requestId: string) => {
+    try {
+      await api.delete(`/donors/requests/${requestId}/response`);
+      setResponseToWithdraw(null);
+      await loadAll();
+      toast('Donor response withdrawn', 'success');
+    } catch (err) {
+      toast('Could not withdraw response', 'error', getErrorMessage(err));
+    }
+  };
+
+  const handleDeleteHistory = async () => {
+    if (!historyToDelete) return;
+    try {
+      await api.delete(`/donors/history/${historyToDelete.id}`);
+      setHistoryToDelete(null);
+      await loadAll();
+      toast('Donation history entry deleted', 'success');
+    } catch (err) {
+      toast('Could not delete history entry', 'error', getErrorMessage(err));
     }
   };
 
@@ -248,6 +341,10 @@ export function DonorDashboard() {
   const donorBg = user?.donorProfile?.bloodGroup
     ? BLOOD_GROUP_LABELS[user.donorProfile.bloodGroup]
     : 'N/A';
+  const filteredHistory =
+    historyFilter === 'ALL'
+      ? history
+      : history.filter((entry) => entry.donationType === historyFilter);
 
   return (
     <DashboardLayout
@@ -258,6 +355,8 @@ export function DonorDashboard() {
       subtitle={`Blood Group ${donorBg} • ${
         user?.donorProfile?.isAvailable ? 'Available for Requests' : 'Currently Unavailable'
       }`}
+      heroImage={ASSETS.dashboardDonor}
+      heroImageAlt="Donor with blood donation and organ pledge information"
     >
       {tab === 'overview' && (
         <div className="space-y-6">
@@ -317,6 +416,12 @@ export function DonorDashboard() {
                 title="No donor requests yet"
                 description="When compatible blood requests match your blood group and availability, they will appear here."
               />
+            ) : filteredHistory.length === 0 ? (
+              <EmptyState
+                icon={History}
+                title="No matching donation history"
+                description="Choose another donation type filter to view recorded entries."
+              />
             ) : (
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
@@ -336,6 +441,12 @@ export function DonorDashboard() {
 
       {tab === 'requests' && (
         <div className="space-y-4">
+          <FeatureImage
+            src={ASSETS.donorRequests}
+            alt="Donor blood request inbox"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
           {requests.length === 0 ? (
             <EmptyState
               icon={Droplets}
@@ -345,6 +456,7 @@ export function DonorDashboard() {
           ) : (
             requests.map((r) => {
               const myResp = r.responses[0];
+              const requestActive = !['CANCELLED', 'FULFILLED', 'EXPIRED'].includes(r.status);
               return (
                 <div key={r.id} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -395,32 +507,46 @@ export function DonorDashboard() {
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
+                        disabled={!requestActive}
                         onClick={() => void handleRespond(r.id, 'ACCEPTED')}
-                        className="px-3.5 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold"
+                        className="px-3.5 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold disabled:opacity-50"
                       >
                         Accept Request
                       </button>
                       <button
                         type="button"
+                        disabled={!requestActive}
                         onClick={() => void handleRespond(r.id, 'LATER')}
-                        className="px-3.5 py-1.5 rounded-lg bg-amber-500 text-white text-xs font-semibold"
+                        className="px-3.5 py-1.5 rounded-lg bg-amber-500 text-white text-xs font-semibold disabled:opacity-50"
                       >
                         Respond Later
                       </button>
                       <button
                         type="button"
+                        disabled={!requestActive}
                         onClick={() => void handleRespond(r.id, 'DECLINED')}
-                        className="px-3.5 py-1.5 rounded-lg bg-slate-200 text-slate-700 text-xs font-semibold"
+                        className="px-3.5 py-1.5 rounded-lg bg-slate-200 text-slate-700 text-xs font-semibold disabled:opacity-50"
                       >
                         Decline
                       </button>
                       <button
                         type="button"
+                        disabled={!requestActive}
                         onClick={() => void handleStartChatWithRequestor(r.createdBy.id, r.id)}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#0f2744] text-white text-xs font-semibold ml-auto"
+                        className="px-3.5 py-1.5 rounded-lg bg-[#0f2744] text-white text-xs font-semibold ml-auto disabled:opacity-50"
                       >
                         Message Requestor
                       </button>
+                      {requestActive && myResp &&
+                        ['NOTIFIED', 'LATER', 'DECLINED'].includes(myResp.status) && (
+                          <button
+                            type="button"
+                            onClick={() => setResponseToWithdraw(r.id)}
+                            className="px-3.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-xs font-semibold"
+                          >
+                            Withdraw Response
+                          </button>
+                        )}
                     </div>
                   </div>
                 </div>
@@ -432,6 +558,12 @@ export function DonorDashboard() {
 
       {tab === 'history' && (
         <div className="space-y-6">
+          <FeatureImage
+            src={ASSETS.donorHistory}
+            alt="Donor donation history"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
           <form
             onSubmit={handleAddHistory}
             className="bg-white rounded-2xl border border-slate-200 p-5 grid sm:grid-cols-4 gap-3"
@@ -468,15 +600,36 @@ export function DonorDashboard() {
             </div>
           </form>
 
+          <div className="flex justify-end">
+            <select
+              value={historyFilter}
+              onChange={(event) =>
+                setHistoryFilter(event.target.value as 'ALL' | 'BLOOD' | 'ORGAN' | 'BOTH')
+              }
+              className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold"
+            >
+              <option value="ALL">All donation types</option>
+              <option value="BLOOD">Blood</option>
+              <option value="ORGAN">Organ</option>
+              <option value="BOTH">Blood &amp; organ</option>
+            </select>
+          </div>
+
           {history.length === 0 ? (
             <EmptyState
               icon={History}
               title="No donation history recorded"
               description="Completed MediSphere donations or manually logged past donations appear here."
             />
+          ) : filteredHistory.length === 0 ? (
+            <EmptyState
+              icon={History}
+              title="No matching donation history"
+              description="Choose another donation type filter to view recorded entries."
+            />
           ) : (
             <div className="space-y-3">
-              {history.map((h) => (
+              {filteredHistory.map((h) => (
                 <div
                   key={h.id}
                   className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between text-sm"
@@ -490,6 +643,13 @@ export function DonorDashboard() {
                     </p>
                   </div>
                   <StatusBadge status={h.donationType} />
+                  <button
+                    type="button"
+                    onClick={() => setHistoryToDelete(h)}
+                    className="text-xs font-semibold text-rose-700"
+                  >
+                    Delete
+                  </button>
                 </div>
               ))}
             </div>
@@ -498,7 +658,14 @@ export function DonorDashboard() {
       )}
 
       {tab === 'organ' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
+        <div className="space-y-5">
+          <FeatureImage
+            src={ASSETS.donorOrganPledge}
+            alt="Donor organ pledge information"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
           <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-4 text-xs text-indigo-950 flex items-start gap-3">
             <ShieldCheck className="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" />
             <div>
@@ -599,6 +766,35 @@ export function DonorDashboard() {
           >
             Save Preferences
           </button>
+          {organPledge?.status === 'ACTIVE' && (
+            <button
+              type="button"
+              onClick={() => setWithdrawPledgeConfirmOpen(true)}
+              className="ml-2 px-5 py-2.5 rounded-xl bg-rose-50 text-rose-700 text-sm font-semibold"
+            >
+              Withdraw Pledge
+            </button>
+          )}
+          {organPledge?.events && organPledge.events.length > 0 && (
+            <div className="border-t border-slate-200 pt-4">
+              <h3 className="text-sm font-bold text-slate-900">Pledge change history</h3>
+              <div className="mt-2 space-y-2">
+                {organPledge.events.slice(0, 6).map((event) => (
+                  <div
+                    key={event.id}
+                    className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 text-xs"
+                  >
+                    <span className="font-semibold text-slate-700">
+                      {event.action.replace(/_/g, ' ')}
+                    </span>
+                    <span className="text-slate-500">
+                      {new Date(event.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="border-t border-slate-200 pt-4 space-y-3">
             <h3 className="text-sm font-bold text-slate-900">Doctor Contact Requests</h3>
@@ -654,11 +850,61 @@ export function DonorDashboard() {
               ))
             )}
           </div>
+          </div>
         </div>
       )}
 
-      {tab === 'messages' && <MessagingPanel />}
-      {tab === 'profile' && <ProfileSettingsPanel />}
+      {tab === 'messages' && (
+        <div className="space-y-5">
+          <FeatureImage
+            src={ASSETS.donorMessages}
+            alt="Donor secure messages"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <MessagingPanel />
+        </div>
+      )}
+      {tab === 'profile' && (
+        <div className="space-y-5">
+          <FeatureImage
+            src={ASSETS.donorProfile}
+            alt="Donor profile and privacy"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <ProfileSettingsPanel />
+        </div>
+      )}
+      <ConfirmDialog
+        open={Boolean(historyToDelete)}
+        title="Delete donation history?"
+        description="This recorded donation entry will be permanently deleted."
+        confirmLabel="Delete history"
+        danger
+        onConfirm={() => void handleDeleteHistory()}
+        onCancel={() => setHistoryToDelete(null)}
+      />
+      <ConfirmDialog
+        open={withdrawPledgeConfirmOpen}
+        title="Withdraw organ pledge?"
+        description="Your pledge will become inactive and pending doctor contact requests will be closed."
+        confirmLabel="Withdraw pledge"
+        danger
+        onConfirm={() => void handleWithdrawOrganPledge()}
+        onCancel={() => setWithdrawPledgeConfirmOpen(false)}
+      />
+      <ConfirmDialog
+        open={Boolean(responseToWithdraw)}
+        title="Withdraw donor response?"
+        description="Your response will be removed from this request and the requester will be notified."
+        confirmLabel="Withdraw response"
+        danger
+        onConfirm={() => {
+          if (responseToWithdraw) void handleWithdrawResponse(responseToWithdraw);
+        }}
+        onCancel={() => setResponseToWithdraw(null)}
+      />
     </DashboardLayout>
   );
 }

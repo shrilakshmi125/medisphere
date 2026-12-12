@@ -34,6 +34,14 @@ export function ProfileSettingsPanel() {
   );
   const [hospitalName, setHospitalName] = useState(user?.doctorProfile?.hospitalName ?? '');
   const [allergies, setAllergies] = useState(user?.patientProfile?.allergies ?? '');
+  const [registrationNumber, setRegistrationNumber] = useState(
+    user?.doctorProfile?.registrationNumber ?? ''
+  );
+  const [issuingAuthority, setIssuingAuthority] = useState(
+    user?.doctorProfile?.registrationCouncil ?? ''
+  );
+  const [verificationDocumentUrl, setVerificationDocumentUrl] = useState('');
+  const [verificationNotes, setVerificationNotes] = useState('');
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -72,6 +80,22 @@ export function ProfileSettingsPanel() {
       toast('Password updated successfully', 'success');
     } catch (err) {
       toast('Password update failed', 'error', getErrorMessage(err));
+    }
+  };
+
+  const handleSubmitVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.post('/doctors/me/verification', {
+        registrationNumber,
+        issuingAuthority,
+        documentUrl: verificationDocumentUrl || undefined,
+        notes: verificationNotes || undefined
+      });
+      await refreshUser();
+      toast('Verification details submitted', 'success');
+    } catch (err) {
+      toast('Could not submit verification details', 'error', getErrorMessage(err));
     }
   };
 
@@ -193,6 +217,56 @@ export function ProfileSettingsPanel() {
           Save Changes
         </button>
       </form>
+
+      {user.role === 'DOCTOR' && (
+        <form
+          onSubmit={handleSubmitVerification}
+          className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 lg:col-span-2"
+        >
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Medical Credential Verification</h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Verified status is granted only after official credential review. Unverified doctors
+              cannot view organ pledge records or initiate organ contact requests.
+            </p>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <input
+              required
+              value={registrationNumber}
+              onChange={(event) => setRegistrationNumber(event.target.value)}
+              placeholder="Registration number"
+              className="px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+            <input
+              required
+              value={issuingAuthority}
+              onChange={(event) => setIssuingAuthority(event.target.value)}
+              placeholder="Issuing medical authority"
+              className="px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+            <input
+              type="url"
+              value={verificationDocumentUrl}
+              onChange={(event) => setVerificationDocumentUrl(event.target.value)}
+              placeholder="Credential document URL (optional)"
+              className="px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+            <input
+              value={verificationNotes}
+              onChange={(event) => setVerificationNotes(event.target.value)}
+              placeholder="Verification notes (optional)"
+              className="px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+          <button
+            type="submit"
+            className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold"
+          >
+            Submit Credential Review
+          </button>
+        </form>
+      )}
 
       <form
         onSubmit={handleChangePassword}

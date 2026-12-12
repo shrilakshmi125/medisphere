@@ -12,15 +12,18 @@ import {
 } from 'lucide-react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useSocket } from '../context/SocketContext';
 import { useToast } from '../context/ToastContext';
 import { DashboardLayout, NavTab } from '../components/layout/DashboardLayout';
-import { EmptyState, StatusBadge } from '../components/ui/Common';
+import { ConfirmDialog, EmptyState, FeatureImage, StatusBadge } from '../components/ui/Common';
 import { MedicalRecordsPanel } from '../components/shared/MedicalRecordsPanel';
 import { MedicationPanel } from '../components/shared/MedicationPanel';
 import { MessagingPanel } from '../components/shared/MessagingPanel';
 import { ProfileSettingsPanel } from '../components/shared/ProfileSettingsPanel';
 import { PrescriptionConsentPanel } from '../components/shared/PrescriptionConsentPanel';
+import { AppointmentDetailsDialog } from '../components/shared/AppointmentDetailsDialog';
 import { BloodGroup, BLOOD_GROUP_LABELS, CaretakerPermissionSet } from '../types';
+import { ASSETS } from '../assets';
 
 interface CaretakerLinkItem {
   id: string;
@@ -39,6 +42,7 @@ interface CaretakerLinkItem {
 
 export function CaretakerDashboard() {
   const { user } = useAuth();
+  const { socket } = useSocket();
   const { toast } = useToast();
   const [tab, setTab] = useState('overview');
   const [loadingPatientData, setLoadingPatientData] = useState(false);
@@ -48,9 +52,18 @@ export function CaretakerDashboard() {
   const [appointments, setAppointments] = useState<Array<{
     id: string;
     status: string;
-    slot: { startTime: string };
-    doctor: { fullName: string; doctorProfile?: { specialization: string } | null };
-    patient: { id: string; fullName: string };
+    slot: { startTime: string; endTime: string };
+    doctor: {
+      fullName: string;
+      email?: string | null;
+      phone?: string | null;
+      doctorProfile?: {
+        specialization?: string | null;
+        hospitalName?: string | null;
+        clinicAddress?: string | null;
+      } | null;
+    };
+    patient: { id: string; fullName: string; email?: string | null; phone?: string | null };
   }>>([]);
   const [prescriptions, setPrescriptions] = useState<Array<{
     id: string;
@@ -72,12 +85,25 @@ export function CaretakerDashboard() {
     hospitalName: string;
     urgency: string;
     status: string;
+    patient: { id: string; fullName: string } | null;
+    responses: Array<{
+      id: string;
+      status: string;
+      consentToShareContact: boolean;
+      message?: string | null;
+      donor: { id: string; fullName: string; phone: string | null; email: string | null };
+    }>;
   }>>([]);
 
   // Caretaker-assisted donor request form
   const [drBg, setDrBg] = useState<BloodGroup>('O_POS');
   const [drHospital, setDrHospital] = useState('');
   const [drUnits, setDrUnits] = useState('1');
+  const [selectedAppointment, setSelectedAppointment] = useState<
+    (typeof appointments)[number] | null
+  >(null);
+  const [appointmentToCancel, setAppointmentToCancel] = useState<string | null>(null);
+  const [donorRequestToCancel, setDonorRequestToCancel] = useState<string | null>(null);
 
   const loadLinks = useCallback(async () => {
     try {
@@ -140,6 +166,19 @@ export function CaretakerDashboard() {
     void loadPatientScopedData();
   }, [loadPatientScopedData]);
 
+  useEffect(() => {
+    if (!socket) return;
+    const refreshDonorRequests = (notification: { entityType?: string }) => {
+      if (notification.entityType === 'DonorRequest') {
+        void loadPatientScopedData();
+      }
+    };
+    socket.on('notification:new', refreshDonorRequests);
+    return () => {
+      socket.off('notification:new', refreshDonorRequests);
+    };
+  }, [loadPatientScopedData, socket]);
+
   const handleLinkResponse = async (id: string, action: 'ACCEPT' | 'REJECT') => {
     try {
       await api.patch(`/caretakers/${id}/respond`, { action });
@@ -164,6 +203,20 @@ export function CaretakerDashboard() {
     }
   };
 
+  const handleCancelAppointment = async (id: string) => {
+    try {
+      await api.patch(`/appointments/${id}`, {
+        action: 'CANCEL',
+        reason: 'Cancelled by authorised caretaker'
+      });
+      setAppointmentToCancel(null);
+      toast('Appointment cancelled', 'success');
+      await loadPatientScopedData();
+    } catch (err) {
+      toast('Could not cancel appointment', 'error', getErrorMessage(err));
+    }
+  };
+
   const handleCreateDonorRequestForPatient = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -179,6 +232,30 @@ export function CaretakerDashboard() {
       await loadPatientScopedData();
     } catch (err) {
       toast('Donor request failed', 'error', getErrorMessage(err));
+    }
+  };
+
+  const handleCancelDonorRequest = async (requestId: string) => {
+    try {
+      await api.delete(`/donors/requests/${requestId}`);
+      setDonorRequestToCancel(null);
+      toast('Donor request cancelled', 'success');
+      await loadPatientScopedData();
+    } catch (err) {
+      toast('Could not cancel donor request', 'error', getErrorMessage(err));
+    }
+  };
+
+  const handleMessageDonor = async (donorId: string, requestId: string) => {
+    try {
+      await api.post('/messaging/conversations', {
+        participantIds: [donorId],
+        donorRequestId: requestId,
+        title: 'Patient Donor Coordination'
+      });
+      setTab('messages');
+    } catch (err) {
+      toast('Cannot start donor conversation', 'error', getErrorMessage(err));
     }
   };
 
@@ -203,6 +280,8 @@ export function CaretakerDashboard() {
       onTabChange={setTab}
       title={`Caretaker Portal — ${user?.fullName}`}
       subtitle={`Assisting ${activePatients.length} linked patient(s)`}
+      heroImage={ASSETS.dashboardCaretaker}
+      heroImageAlt="Caretaker supporting a patient"
     >
       {activePatients.length > 0 && tab !== 'overview' && tab !== 'profile' && tab !== 'messages' && (
         <div className="mb-6 bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
@@ -302,6 +381,12 @@ export function CaretakerDashboard() {
 
       {tab === 'appointments' && (
         <div className="space-y-6">
+          <FeatureImage
+            src={ASSETS.caretakerAppointments}
+            alt="Caretaker patient appointment schedule"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
           {!perms?.viewAppointments ? (
             <EmptyState
               icon={Calendar}
@@ -354,6 +439,12 @@ export function CaretakerDashboard() {
                   {appointments.map((a) => (
                     <div
                       key={a.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedAppointment(a)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') setSelectedAppointment(a);
+                      }}
                       className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between"
                     >
                       <div>
@@ -365,6 +456,19 @@ export function CaretakerDashboard() {
                         </p>
                       </div>
                       <StatusBadge status={a.status} />
+                      {perms.manageAppointments &&
+                        !['CANCELLED', 'COMPLETED', 'REJECTED'].includes(a.status) && (
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setAppointmentToCancel(a.id);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-semibold"
+                          >
+                            Cancel
+                          </button>
+                        )}
                     </div>
                   ))}
                 </div>
@@ -382,11 +486,19 @@ export function CaretakerDashboard() {
             description="The patient has not enabled medication schedule viewing for your account."
           />
         ) : (
-          <MedicationPanel
-            patientIdForCaretaker={selectedPatientId}
-            canRecordDose={Boolean(perms.recordMedicationTaken)}
-            canCreateSchedule={Boolean(perms.recordMedicationTaken)}
-          />
+          <div className="space-y-5">
+            <FeatureImage
+              src={ASSETS.caretakerMedicines}
+              alt="Caretaker medication reminders"
+              containerClassName="max-h-52"
+              className="max-h-52 object-contain py-3"
+            />
+            <MedicationPanel
+              patientIdForCaretaker={selectedPatientId}
+              canRecordDose={Boolean(perms.recordMedicationTaken)}
+              canCreateSchedule={Boolean(perms.recordMedicationTaken)}
+            />
+          </div>
         ))}
 
       {tab === 'records' &&
@@ -397,7 +509,15 @@ export function CaretakerDashboard() {
             description="The patient has not enabled medical record access for your account."
           />
         ) : (
-          <MedicalRecordsPanel patientIdForStaff={selectedPatientId} canUpload />
+          <div className="space-y-5">
+            <FeatureImage
+              src={ASSETS.caretakerRecords}
+              alt="Caretaker authorized medical records"
+              containerClassName="max-h-52"
+              className="max-h-52 object-contain py-3"
+            />
+            <MedicalRecordsPanel patientIdForStaff={selectedPatientId} canUpload />
+          </div>
         ))}
 
       {tab === 'prescriptions' &&
@@ -409,6 +529,12 @@ export function CaretakerDashboard() {
           />
         ) : (
           <div className="space-y-3">
+            <FeatureImage
+              src={ASSETS.caretakerPrescriptions}
+              alt="Caretaker authorized prescriptions"
+              containerClassName="max-h-52"
+              className="max-h-52 object-contain py-3"
+            />
             <PrescriptionConsentPanel patientId={selectedPatientId} />
             {loadingPatientData ? (
               <div role="status" className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
@@ -444,6 +570,12 @@ export function CaretakerDashboard() {
           />
         ) : (
           <div className="space-y-6">
+            <FeatureImage
+              src={ASSETS.caretakerDonors}
+              alt="Caretaker donor assistance"
+              containerClassName="max-h-52"
+              className="max-h-52 object-contain py-3"
+            />
             <form
               onSubmit={handleCreateDonorRequestForPatient}
               className="bg-white rounded-2xl border border-slate-200 p-5 grid sm:grid-cols-4 gap-3"
@@ -494,23 +626,99 @@ export function CaretakerDashboard() {
               />
             ) : (
               donorRequests.map((r) => (
-                <div
-                  key={r.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 flex justify-between items-center text-sm"
-                >
-                  <span>
-                    <strong>{BLOOD_GROUP_LABELS[r.requestedBloodGroup]}</strong> • {r.unitsNeeded}{' '}
-                    unit(s) at {r.hospitalName}
-                  </span>
-                  <StatusBadge status={r.status} />
+                <div key={r.id} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 text-sm">
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <span>
+                      <strong>{BLOOD_GROUP_LABELS[r.requestedBloodGroup]}</strong> • {r.unitsNeeded}{' '}
+                      unit(s) at {r.hospitalName}
+                      {r.patient ? ` • For ${r.patient.fullName}` : ''}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={r.status} />
+                      {!['CANCELLED', 'FULFILLED', 'EXPIRED'].includes(r.status) && (
+                        <button
+                          type="button"
+                          onClick={() => setDonorRequestToCancel(r.id)}
+                          className="text-xs font-semibold text-rose-700"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {r.responses.map((response) => (
+                    <div key={response.id} className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div>
+                        <strong>{response.donor.fullName}</strong> • {response.status}
+                        {response.donor.phone && <span className="ml-2">Tel: {response.donor.phone}</span>}
+                        {response.donor.email && <span className="ml-2">Email: {response.donor.email}</span>}
+                        {response.message && <p className="text-slate-600 mt-1">{response.message}</p>}
+                      </div>
+                      {response.consentToShareContact && response.donor.id && (
+                        <button
+                          type="button"
+                          onClick={() => void handleMessageDonor(response.donor.id, r.id)}
+                          className="px-3 py-1 rounded-lg bg-[#0f2744] text-white font-semibold"
+                        >
+                          Message Donor
+                        </button>
+                      )}
+                    </div>
+                  ))}
                 </div>
               ))
             )}
           </div>
         ))}
 
-      {tab === 'messages' && <MessagingPanel />}
-      {tab === 'profile' && <ProfileSettingsPanel />}
+      {tab === 'messages' && (
+        <div className="space-y-5">
+          <FeatureImage
+            src={ASSETS.caretakerMessages}
+            alt="Caretaker secure care messages"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <MessagingPanel />
+        </div>
+      )}
+      {tab === 'profile' && (
+        <div className="space-y-5">
+          <FeatureImage
+            src={ASSETS.caretakerProfile}
+            alt="Caretaker profile and account security"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <ProfileSettingsPanel />
+        </div>
+      )}
+      <AppointmentDetailsDialog
+        appointment={selectedAppointment}
+        onClose={() => setSelectedAppointment(null)}
+      />
+      <ConfirmDialog
+        open={Boolean(appointmentToCancel)}
+        title="Cancel appointment?"
+        description="The appointment will be cancelled and the slot released."
+        confirmLabel="Cancel appointment"
+        danger
+        onConfirm={() => {
+          if (appointmentToCancel) void handleCancelAppointment(appointmentToCancel);
+        }}
+        onCancel={() => setAppointmentToCancel(null)}
+      />
+      <ConfirmDialog
+        open={Boolean(donorRequestToCancel)}
+        title="Cancel donor request?"
+        description="Pending donor notifications will be closed."
+        confirmLabel="Cancel request"
+        danger
+        onConfirm={() => {
+          if (donorRequestToCancel) void handleCancelDonorRequest(donorRequestToCancel);
+        }}
+        onCancel={() => setDonorRequestToCancel(null)}
+      />
     </DashboardLayout>
   );
 }

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" role="img" aria-labelledby="title desc">
+  <title id="title">Caretaker appointment overview</title><desc id="desc">A caregiver reviewing a linked patient's consultation schedule.</desc>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#faf5ff"/><stop offset="1" stop-color="#ede9fe"/></linearGradient></defs>
+  <rect width="1000" height="600" rx="48" fill="url(#bg)"/>
+  <rect x="80" y="95" width="570" height="410" rx="38" fill="#fff" stroke="#d8b4fe" stroke-width="3"/>
+  <rect x="115" y="130" width="500" height="90" rx="22" fill="#7c3aed"/>
+  <circle cx="170" cy="175" r="28" fill="#fff"/><path d="M159 175h22M170 164v22" stroke="#7c3aed" stroke-width="6" stroke-linecap="round"/>
+  <rect x="220" y="158" width="260" height="15" rx="7" fill="#ddd6fe"/><rect x="220" y="186" width="190" height="11" rx="5" fill="#c4b5fd"/>
+  <g fill="#faf5ff" stroke="#e9d5ff" stroke-width="2"><rect x="115" y="255" width="500" height="65" rx="16"/><rect x="115" y="340" width="500" height="65" rx="16"/><rect x="115" y="425" width="500" height="65" rx="16"/></g>
+  <g fill="#a855f7"><circle cx="155" cy="287" r="10"/><circle cx="155" cy="372" r="10"/><circle cx="155" cy="457" r="10"/></g>
+  <g fill="#475569"><rect x="185" y="278" width="220" height="10" rx="5"/><rect x="185" y="363" width="270" height="10" rx="5"/><rect x="185" y="448" width="190" height="10" rx="5"/></g>
+  <g transform="translate(700 155)"><circle cx="115" cy="85" r="64" fill="#f3e8ff"/><path d="M62 220c8-87 31-112 53-112s45 25 53 112" fill="#fff" stroke="#7c3aed" stroke-width="12"/><path d="M70 122c18 25 72 25 90 0" fill="none" stroke="#a855f7" stroke-width="10" stroke-linecap="round"/></g>
+</svg>

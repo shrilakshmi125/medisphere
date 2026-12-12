@@ -1,5 +1,10 @@
 import { Request, Response } from 'express';
-import { PrescriptionAccessStatus, RelationshipStatus, UserRole } from '@prisma/client';
+import {
+  PrescriptionAccessStatus,
+  PrescriptionStatus,
+  RelationshipStatus,
+  UserRole
+} from '@prisma/client';
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { createNotification } from '../services/notificationService.js';
@@ -11,8 +16,16 @@ import { logAudit } from '../utils/audit.js';
 
 export async function createPrescription(req: Request, res: Response): Promise<void> {
   const doctorId = req.user!.id;
-  const { patientId, appointmentId, diagnosis, notes, validUntil, parentPrescriptionId, items } =
-    req.body;
+  const {
+    patientId,
+    appointmentId,
+    status = PrescriptionStatus.ISSUED,
+    diagnosis,
+    notes,
+    validUntil,
+    parentPrescriptionId,
+    items
+  } = req.body;
 
   // Verify doctor-patient relationship or appointment exists
   const rel = await prisma.patientDoctorRelationship.findUnique({
@@ -32,8 +45,22 @@ export async function createPrescription(req: Request, res: Response): Promise<v
         throw new AppError('Referenced parent prescription not found', 404);
       }
       version = parent.version + 1;
-      await tx.prescription.update({
-        where: { id: parent.id },
+      if (status === PrescriptionStatus.ISSUED) {
+        await tx.prescription.update({
+          where: { id: parent.id },
+          data: { isLatest: false }
+        });
+      }
+    }
+
+    if (status === PrescriptionStatus.ISSUED) {
+      await tx.prescription.updateMany({
+        where: {
+          patientId,
+          status: PrescriptionStatus.ISSUED,
+          isLatest: true,
+          ...(parentPrescriptionId ? { id: { not: parentPrescriptionId } } : {})
+        },
         data: { isLatest: false }
       });
     }
@@ -43,11 +70,12 @@ export async function createPrescription(req: Request, res: Response): Promise<v
         patientId,
         doctorId,
         appointmentId: appointmentId ?? null,
+        status,
         diagnosis: diagnosis ?? null,
         notes: notes ?? null,
         version,
         parentPrescriptionId: parentPrescriptionId ?? null,
-        isLatest: true,
+        isLatest: status === PrescriptionStatus.ISSUED,
         validUntil: validUntil ? new Date(validUntil) : null,
         items: {
           create: items.map((item: {
@@ -75,37 +103,198 @@ export async function createPrescription(req: Request, res: Response): Promise<v
     });
   });
 
-  await createNotification({
-    userId: patientId,
-    type: parentPrescriptionId ? 'PRESCRIPTION_UPDATED' : 'PRESCRIPTION_CREATED',
-    title: parentPrescriptionId ? 'Prescription Updated (New Revision)' : 'New Prescription Issued',
-    body: `Dr. ${created.doctor.fullName} issued prescription v${created.version} (${created.items.length} medicine(s)).`,
-    entityType: 'Prescription',
-    entityId: created.id
-  });
-
-  const caretakers = await getActiveCaretakersForPatient(patientId, 'viewPrescriptions');
-  for (const ct of caretakers) {
+  if (created.status === PrescriptionStatus.ISSUED) {
     await createNotification({
-      userId: ct.caretakerId,
-      type: 'CARETAKER_PRESCRIPTION_UPDATE',
-      title: `Prescription Issued for ${created.patient.fullName}`,
-      body: `Dr. ${created.doctor.fullName} issued prescription v${created.version}.`,
+      userId: patientId,
+      type: parentPrescriptionId ? 'PRESCRIPTION_UPDATED' : 'PRESCRIPTION_CREATED',
+      title: parentPrescriptionId ? 'Prescription Updated (New Revision)' : 'New Prescription Issued',
+      body: `Dr. ${created.doctor.fullName} issued prescription v${created.version} (${created.items.length} medicine(s)).`,
       entityType: 'Prescription',
       entityId: created.id
     });
+
+    const caretakers = await getActiveCaretakersForPatient(patientId, 'viewPrescriptions');
+    for (const ct of caretakers) {
+      await createNotification({
+        userId: ct.caretakerId,
+        type: 'CARETAKER_PRESCRIPTION_UPDATE',
+        title: `Prescription Issued for ${created.patient.fullName}`,
+        body: `Dr. ${created.doctor.fullName} issued prescription v${created.version}.`,
+        entityType: 'Prescription',
+        entityId: created.id
+      });
+    }
   }
 
   await logAudit({
     actorId: doctorId,
-    action: parentPrescriptionId ? 'PRESCRIPTION_REVISED' : 'PRESCRIPTION_CREATED',
+    action:
+      created.status === PrescriptionStatus.DRAFT
+        ? 'PRESCRIPTION_DRAFT_CREATED'
+        : parentPrescriptionId
+          ? 'PRESCRIPTION_REVISED'
+          : 'PRESCRIPTION_CREATED',
     resourceType: 'Prescription',
     resourceId: created.id,
-    metadata: { patientId, version: created.version },
+    metadata: { patientId, version: created.version, status: created.status },
     ipAddress: req.ip
   });
 
   res.status(201).json({ prescription: created });
+}
+
+export async function updatePrescription(req: Request, res: Response): Promise<void> {
+  const doctorId = req.user!.id;
+  const prescriptionId = String(req.params.id);
+  const { status, diagnosis, notes, validUntil, items } = req.body;
+
+  const existing = await prisma.prescription.findUnique({
+    where: { id: prescriptionId },
+    include: { items: true }
+  });
+  if (!existing || existing.doctorId !== doctorId) {
+    throw new AppError('Prescription not found', 404);
+  }
+  if (existing.status !== PrescriptionStatus.DRAFT) {
+    throw new AppError('Only draft prescriptions can be edited directly. Issue a revision instead.', 400);
+  }
+
+  const nextStatus = status ?? existing.status;
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (nextStatus === PrescriptionStatus.ISSUED) {
+      await tx.prescription.updateMany({
+        where: {
+          patientId: existing.patientId,
+          status: PrescriptionStatus.ISSUED,
+          isLatest: true,
+          id: { not: prescriptionId }
+        },
+        data: { isLatest: false }
+      });
+    }
+
+    if (Array.isArray(items)) {
+      await tx.prescriptionItem.deleteMany({ where: { prescriptionId } });
+    }
+
+    return tx.prescription.update({
+      where: { id: prescriptionId },
+      data: {
+        status: nextStatus,
+        isLatest: nextStatus === PrescriptionStatus.ISSUED,
+        ...(diagnosis !== undefined ? { diagnosis } : {}),
+        ...(notes !== undefined ? { notes } : {}),
+        ...(validUntil !== undefined
+          ? { validUntil: validUntil ? new Date(validUntil) : null }
+          : {}),
+        ...(Array.isArray(items)
+          ? {
+              items: {
+                create: items.map((item: {
+                  medicineName: string;
+                  dosage: string;
+                  frequency: string;
+                  durationDays: number;
+                  instructions?: string | null;
+                  reminderTimes: string[];
+                }) => ({
+                  medicineName: item.medicineName,
+                  dosage: item.dosage,
+                  frequency: item.frequency,
+                  durationDays: item.durationDays,
+                  instructions: item.instructions ?? null,
+                  reminderTimes: item.reminderTimes ?? []
+                }))
+              }
+            }
+          : {})
+      },
+      include: {
+        items: true,
+        doctor: { select: { id: true, fullName: true } },
+        patient: { select: { id: true, fullName: true } }
+      }
+    });
+  });
+
+  if (updated.status === PrescriptionStatus.ISSUED) {
+    await createNotification({
+      userId: updated.patientId,
+      type: 'PRESCRIPTION_CREATED',
+      title: 'New Prescription Issued',
+      body: `Dr. ${updated.doctor.fullName} issued prescription v${updated.version} (${updated.items.length} medicine(s)).`,
+      entityType: 'Prescription',
+      entityId: updated.id
+    });
+    const caretakers = await getActiveCaretakersForPatient(updated.patientId, 'viewPrescriptions');
+    for (const ct of caretakers) {
+      await createNotification({
+        userId: ct.caretakerId,
+        type: 'CARETAKER_PRESCRIPTION_UPDATE',
+        title: `Prescription Issued for ${updated.patient.fullName}`,
+        body: `Dr. ${updated.doctor.fullName} issued prescription v${updated.version}.`,
+        entityType: 'Prescription',
+        entityId: updated.id
+      });
+    }
+  }
+
+  await logAudit({
+    actorId: doctorId,
+    action: 'PRESCRIPTION_UPDATED',
+    resourceType: 'Prescription',
+    resourceId: updated.id,
+    metadata: { status: updated.status },
+    ipAddress: req.ip
+  });
+
+  res.json({ prescription: updated });
+}
+
+export async function deleteOrArchivePrescription(req: Request, res: Response): Promise<void> {
+  const doctorId = req.user!.id;
+  const prescriptionId = String(req.params.id);
+
+  const existing = await prisma.prescription.findUnique({ where: { id: prescriptionId } });
+  if (!existing || existing.doctorId !== doctorId) {
+    throw new AppError('Prescription not found', 404);
+  }
+  if (existing.status === PrescriptionStatus.ARCHIVED) {
+    throw new AppError('Prescription is already archived', 400);
+  }
+
+  if (existing.status === PrescriptionStatus.DRAFT) {
+    await prisma.prescription.delete({ where: { id: prescriptionId } });
+    await logAudit({
+      actorId: doctorId,
+      action: 'PRESCRIPTION_DRAFT_DELETED',
+      resourceType: 'Prescription',
+      resourceId: prescriptionId,
+      ipAddress: req.ip
+    });
+    res.json({ message: 'Draft prescription deleted', mode: 'deleted' });
+    return;
+  }
+
+  const archived = await prisma.prescription.update({
+    where: { id: prescriptionId },
+    data: {
+      status: PrescriptionStatus.ARCHIVED,
+      isLatest: false,
+      archivedAt: new Date()
+    }
+  });
+
+  await logAudit({
+    actorId: doctorId,
+    action: 'PRESCRIPTION_ARCHIVED',
+    resourceType: 'Prescription',
+    resourceId: prescriptionId,
+    ipAddress: req.ip
+  });
+
+  res.json({ message: 'Prescription archived', mode: 'archived', prescription: archived });
 }
 
 async function getActivePrescriptionGrants(requesterId: string) {
@@ -287,7 +476,10 @@ export async function listPrescriptions(req: Request, res: Response): Promise<vo
 
   let where: Record<string, unknown>;
   if (actor.role === UserRole.PATIENT) {
-    where = { patientId: actor.id };
+    where = {
+      patientId: actor.id,
+      status: { not: PrescriptionStatus.DRAFT }
+    };
   } else if (actor.role === UserRole.DOCTOR) {
     const grants = await getActivePrescriptionGrants(actor.id);
     const activeRelationships = await prisma.patientDoctorRelationship.findMany({
@@ -310,7 +502,11 @@ export async function listPrescriptions(req: Request, res: Response): Promise<vo
       .filter((grant) => activePatientIds.has(grant.patientId))
       .flatMap((grant) => grant.prescriptionId ? [grant.prescriptionId] : []);
     where = {
-      OR: [{ doctorId: actor.id }, { patientId: { in: patientWideIds } }, { id: { in: prescriptionIds } }],
+      OR: [
+        { doctorId: actor.id },
+        { patientId: { in: patientWideIds }, status: { not: PrescriptionStatus.DRAFT } },
+        { id: { in: prescriptionIds }, status: { not: PrescriptionStatus.DRAFT } }
+      ],
       ...(patientIdFilter ? { patientId: patientIdFilter } : {})
     };
   } else if (actor.role === UserRole.CARETAKER) {
@@ -325,16 +521,13 @@ export async function listPrescriptions(req: Request, res: Response): Promise<vo
     const permittedIds = links
       .filter((link) => Boolean(link.permissions?.viewPrescriptions))
       .map((link) => link.patientId);
-    const grants = await getActivePrescriptionGrants(actor.id);
-    const patientWideIds = grants
-      .filter((grant) => !grant.prescriptionId && permittedIds.includes(grant.patientId))
-      .map((grant) => grant.patientId);
-    const prescriptionIds = grants
-      .filter((grant) => permittedIds.includes(grant.patientId))
-      .flatMap((grant) => grant.prescriptionId ? [grant.prescriptionId] : []);
+    const visiblePatientIds =
+      patientIdFilter && permittedIds.includes(patientIdFilter)
+        ? [patientIdFilter]
+        : permittedIds;
     where = {
-      patientId: { in: patientIdFilter ? [patientIdFilter] : permittedIds },
-      OR: [{ patientId: { in: patientWideIds } }, { id: { in: prescriptionIds } }]
+      patientId: { in: visiblePatientIds },
+      status: { not: PrescriptionStatus.DRAFT }
     };
   } else {
     throw new AppError('Donors cannot access prescriptions', 403);

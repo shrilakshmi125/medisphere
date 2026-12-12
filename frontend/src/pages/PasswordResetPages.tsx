@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, getErrorMessage } from '../api/client';
-import { BrandLogo } from '../components/ui/Common';
+import { BrandLogo, FeatureImage } from '../components/ui/Common';
+import { ASSETS } from '../assets';
 
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -27,6 +28,12 @@ export function ForgotPasswordPage() {
   return (
     <div className="min-h-screen navy-gradient flex items-center justify-center p-4">
       <div className="max-w-md w-full bg-white rounded-3xl p-8 shadow-2xl">
+        <FeatureImage
+          src={ASSETS.forgotPassword}
+          alt="Password recovery"
+          containerClassName="mb-6"
+          className="max-h-40 object-contain py-2"
+        />
         <Link to="/" className="inline-block mb-6">
           <BrandLogo />
         </Link>
@@ -94,6 +101,12 @@ export function ResetPasswordPage() {
   return (
     <div className="min-h-screen navy-gradient flex items-center justify-center p-4">
       <div className="max-w-md w-full bg-white rounded-3xl p-8 shadow-2xl">
+        <FeatureImage
+          src={ASSETS.resetPassword}
+          alt="Reset account password"
+          containerClassName="mb-6"
+          className="max-h-40 object-contain py-2"
+        />
         <Link to="/" className="inline-block mb-6">
           <BrandLogo />
         </Link>

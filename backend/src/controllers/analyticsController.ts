@@ -2,10 +2,13 @@ import { Request, Response } from 'express';
 import {
   AppointmentStatus,
   DoseStatus,
+  MedicalRecordAccessStatus,
+  PrescriptionStatus,
   RelationshipStatus,
   UserRole
 } from '@prisma/client';
 import { prisma } from '../config/prisma.js';
+import { getKolkataDateParts } from '../utils/timezone.js';
 
 export async function getDashboardAnalytics(req: Request, res: Response): Promise<void> {
   const actor = req.user!;
@@ -25,12 +28,14 @@ export async function getDashboardAnalytics(req: Request, res: Response): Promis
         where: { patientId: actor.id },
         select: { category: true, createdAt: true }
       }),
-      prisma.prescription.count({ where: { patientId: actor.id, isLatest: true } })
+      prisma.prescription.count({
+        where: { patientId: actor.id, isLatest: true, status: PrescriptionStatus.ISSUED }
+      })
     ]);
 
     const adherenceByDay = new Map<string, { date: string; taken: number; skipped: number; missed: number }>();
     for (const d of doses) {
-      const day = d.scheduledFor.toISOString().slice(0, 10);
+      const day = getKolkataDateParts(d.scheduledFor).dateString;
       const entry = adherenceByDay.get(day) ?? { date: day, taken: 0, skipped: 0, missed: 0 };
       if (d.status === DoseStatus.TAKEN) entry.taken++;
       else if (d.status === DoseStatus.SKIPPED) entry.skipped++;
@@ -64,26 +69,51 @@ export async function getDashboardAnalytics(req: Request, res: Response): Promis
   }
 
   if (actor.role === UserRole.DOCTOR) {
-    const [appointments, totalPatients, openDonorRequests] = await Promise.all([
-      prisma.appointment.findMany({
-        where: { doctorId: actor.id },
-        include: { slot: { select: { startTime: true } } }
-      }),
-      prisma.patientDoctorRelationship.count({
-        where: { doctorId: actor.id, status: RelationshipStatus.ACTIVE }
-      }),
-      prisma.donorRequest.count({
-        where: {
-          OR: [{ doctorId: actor.id }, { createdById: actor.id }],
-          status: { in: ['PENDING', 'NOTIFYING', 'RESPONDED', 'ACCEPTED'] }
-        }
-      })
-    ]);
+    const [appointments, totalPatients, openDonorRequests, prescriptionsCount, sharedRecordsCount] =
+      await Promise.all([
+        prisma.appointment.findMany({
+          where: { doctorId: actor.id },
+          include: { slot: { select: { startTime: true } } }
+        }),
+        prisma.patientDoctorRelationship.count({
+          where: { doctorId: actor.id, status: RelationshipStatus.ACTIVE }
+        }),
+        prisma.donorRequest.count({
+          where: {
+            OR: [
+              { doctorId: actor.id },
+              { createdById: actor.id },
+              {
+                patient: {
+                  is: {
+                    patientDoctors: {
+                      some: { doctorId: actor.id, status: RelationshipStatus.ACTIVE }
+                    }
+                  }
+                }
+              }
+            ],
+            status: { in: ['PENDING', 'NOTIFYING', 'RESPONDED', 'ACCEPTED'] }
+          }
+        }),
+        prisma.prescription.count({
+          where: { doctorId: actor.id, status: { not: PrescriptionStatus.ARCHIVED } }
+        }),
+        prisma.medicalRecordAccess.count({
+          where: {
+            userId: actor.id,
+            canView: true,
+            status: MedicalRecordAccessStatus.APPROVED,
+            revokedAt: null,
+            OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
+          }
+        })
+      ]);
 
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getKolkataDateParts(new Date()).dateString;
     const consultationsByDay = new Map<string, { date: string; total: number; completed: number }>();
     for (const a of appointments) {
-      const day = a.slot.startTime.toISOString().slice(0, 10);
+      const day = getKolkataDateParts(a.slot.startTime).dateString;
       const entry = consultationsByDay.get(day) ?? { date: day, total: 0, completed: 0 };
       entry.total++;
       if (a.status === AppointmentStatus.COMPLETED) entry.completed++;
@@ -95,12 +125,14 @@ export async function getDashboardAnalytics(req: Request, res: Response): Promis
       totals: {
         totalPatients,
         todayAppointments: appointments.filter(
-          (a) => a.slot.startTime.toISOString().slice(0, 10) === todayStr
+          (a) => getKolkataDateParts(a.slot.startTime).dateString === todayStr
         ).length,
         pendingRequests: appointments.filter((a) => a.status === AppointmentStatus.PENDING).length,
         completedConsultations: appointments.filter((a) => a.status === AppointmentStatus.COMPLETED)
           .length,
-        openDonorRequests
+        openDonorRequests,
+        prescriptionsCount,
+        sharedRecordsCount
       },
       consultationTrend: Array.from(consultationsByDay.values()).sort((a, b) =>
         a.date.localeCompare(b.date)

@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import {
   ConversationType,
   DonorContactRequestStatus,
+  DonorRequestStatus,
   DonorResponseStatus,
   RelationshipStatus,
   UserRole
@@ -9,6 +10,7 @@ import {
 import { prisma } from '../config/prisma.js';
 import { getIO } from '../config/socket.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { assertCaretakerPermission } from '../services/caretakerAccessService.js';
 import { createNotification } from '../services/notificationService.js';
 
 async function validateConversationParticipants(
@@ -57,10 +59,33 @@ async function validateConversationParticipants(
   if (donorRequestId) {
     const dReq = await prisma.donorRequest.findUnique({
       where: { id: donorRequestId },
-      include: { responses: true }
+      select: {
+        createdById: true,
+        doctorId: true,
+        patientId: true,
+        status: true,
+        responses: {
+          select: { donorId: true, consentToShareContact: true }
+        }
+      }
     });
     if (!dReq) {
       throw new AppError('Donor request not found', 404);
+    }
+
+    if (
+      dReq.status === DonorRequestStatus.CANCELLED ||
+      dReq.status === DonorRequestStatus.EXPIRED ||
+      dReq.status === DonorRequestStatus.FULFILLED
+    ) {
+      throw new AppError('This donor request is no longer active', 400);
+    }
+
+    if (
+      !users.some((user) => user.role === UserRole.DONOR) ||
+      !users.some((user) => user.role !== UserRole.DONOR)
+    ) {
+      throw new AppError('Donor coordination requires a donor and an authorised requester', 400);
     }
 
     for (const u of users) {
@@ -69,11 +94,40 @@ async function validateConversationParticipants(
         if (!resp) {
           throw new AppError('Donor is not associated with this donor request', 403);
         }
-        const consented = resp.consentToShareContact || u.id === initiator.id;
-        if (!consented) {
+        if (!resp.consentToShareContact && u.id !== initiator.id) {
           throw new AppError('Donor has not consented to communication for this request', 403);
         }
+        continue;
       }
+
+      if (u.role === UserRole.CARETAKER) {
+        if (!dReq.patientId) {
+          throw new AppError('This request is not linked to a patient', 403);
+        }
+        await assertCaretakerPermission(u.id, dReq.patientId, 'assistDonorRequests');
+        continue;
+      }
+
+      if (
+        u.id === dReq.createdById ||
+        u.id === dReq.patientId ||
+        u.id === dReq.doctorId
+      ) {
+        continue;
+      }
+
+      if (
+        u.role === UserRole.DOCTOR &&
+        dReq.patientId &&
+        (await prisma.patientDoctorRelationship.findUnique({
+          where: { patientId_doctorId: { patientId: dReq.patientId, doctorId: u.id } },
+          select: { status: true }
+        }))?.status === RelationshipStatus.ACTIVE
+      ) {
+        continue;
+      }
+
+      throw new AppError('You are not authorised to coordinate this donor request', 403);
     }
     return users;
   }

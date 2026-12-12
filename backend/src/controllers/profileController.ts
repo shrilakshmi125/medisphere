@@ -1,5 +1,10 @@
 import { Request, Response } from 'express';
-import { DonorContactRequestStatus, UserRole } from '@prisma/client';
+import {
+  ContactMethod,
+  DonorContactRequestStatus,
+  OrganPledgeStatus,
+  UserRole
+} from '@prisma/client';
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { logAudit } from '../utils/audit.js';
@@ -77,7 +82,7 @@ export async function updateProfile(req: Request, res: Response): Promise<void> 
         }
       });
     } else if (role === UserRole.DONOR) {
-      await tx.donorProfile.update({
+      const donorProfile = await tx.donorProfile.update({
         where: { userId },
         data: {
           ...(profileData?.bloodGroup ? { bloodGroup: profileData.bloodGroup } : {}),
@@ -122,6 +127,90 @@ export async function updateProfile(req: Request, res: Response): Promise<void> 
           ...(locationId ? { locationId } : {})
         }
       });
+
+      const pledgeFieldsChanged =
+        profileData?.consentOrganInterest !== undefined ||
+        profileData?.consentOrganVisibility !== undefined ||
+        profileData?.consentOrganContact !== undefined ||
+        profileData?.organPreferences !== undefined ||
+        profileData?.preferredContact !== undefined ||
+        profileData?.allowPhoneSharing !== undefined;
+
+      if (pledgeFieldsChanged) {
+        const existingPledge = await tx.organPledge.findUnique({ where: { donorId: userId } });
+        const shouldWithdraw =
+          !donorProfile.consentOrganInterest ||
+          donorProfile.organPreferences.length === 0;
+
+        if (shouldWithdraw) {
+          await tx.donorProfile.update({
+            where: { userId },
+            data: {
+              consentOrganInterest: false,
+              consentOrganVisibility: false,
+              consentOrganContact: false
+            }
+          });
+          if (existingPledge && existingPledge.status === OrganPledgeStatus.ACTIVE) {
+            await tx.organPledge.update({
+              where: { id: existingPledge.id },
+              data: {
+                status: OrganPledgeStatus.WITHDRAWN,
+                consentVisibility: false,
+                consentContact: false,
+                withdrawnAt: new Date()
+              }
+            });
+            await tx.organPledgeEvent.create({
+              data: {
+                pledgeId: existingPledge.id,
+                actorId: userId,
+                action: 'WITHDRAWN',
+                details: { reason: 'Profile consent or categories changed' }
+              }
+            });
+          }
+        } else {
+          const pledge = await tx.organPledge.upsert({
+            where: { donorId: userId },
+            create: {
+              donorId: userId,
+              status: OrganPledgeStatus.ACTIVE,
+              categories: donorProfile.organPreferences,
+              consentVisibility: donorProfile.consentOrganVisibility,
+              consentContact: donorProfile.consentOrganContact,
+              preferredContact: donorProfile.preferredContact,
+              allowPhoneSharing:
+                donorProfile.preferredContact === ContactMethod.PHONE &&
+                donorProfile.allowPhoneSharing
+            },
+            update: {
+              status: OrganPledgeStatus.ACTIVE,
+              categories: donorProfile.organPreferences,
+              consentVisibility: donorProfile.consentOrganVisibility,
+              consentContact: donorProfile.consentOrganContact,
+              preferredContact: donorProfile.preferredContact,
+              allowPhoneSharing:
+                donorProfile.preferredContact === ContactMethod.PHONE &&
+                donorProfile.allowPhoneSharing,
+              withdrawnAt: null
+            }
+          });
+          await tx.organPledgeEvent.create({
+            data: {
+              pledgeId: pledge.id,
+              actorId: userId,
+              action: existingPledge ? 'UPDATED' : 'CREATED',
+              details: {
+                categories: donorProfile.organPreferences,
+                consentVisibility: donorProfile.consentOrganVisibility,
+                consentContact: donorProfile.consentOrganContact
+              }
+            }
+          });
+        }
+      }
+
       if (
         profileData?.consentOrganInterest === false ||
         profileData?.consentOrganVisibility === false ||

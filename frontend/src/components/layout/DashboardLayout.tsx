@@ -24,12 +24,23 @@ export interface NavTab {
   badge?: number;
 }
 
+function formatKolkataTime(value: string): string {
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  }).format(new Date(value));
+}
+
 export function DashboardLayout({
   tabs,
   activeTab,
   onTabChange,
   title,
   subtitle,
+  heroImage,
+  heroImageAlt,
   children
 }: {
   tabs: NavTab[];
@@ -37,6 +48,8 @@ export function DashboardLayout({
   onTabChange: (tabId: string) => void;
   title: string;
   subtitle: string;
+  heroImage: string;
+  heroImageAlt: string;
   children: React.ReactNode;
 }) {
   const { user, logout } = useAuth();
@@ -46,6 +59,8 @@ export function DashboardLayout({
     markNotificationRead,
     markAllNotificationsRead,
     dueDose,
+    reminderSoundEnabled,
+    reminderAudioUnavailable,
     clearDueDose
   } = useSocket();
   const { toast } = useToast();
@@ -54,7 +69,9 @@ export function DashboardLayout({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
 
-  const handleDosePopupAction = async (action: 'TAKEN' | 'SKIPPED' | 'SNOOZED') => {
+  const handleDosePopupAction = async (
+    action: 'TAKEN' | 'MISSED' | 'SKIPPED' | 'SNOOZED'
+  ) => {
     if (!dueDose) return;
     try {
       await api.post(`/medications/doses/${dueDose.doseId}/action`, {
@@ -276,9 +293,8 @@ export function DashboardLayout({
                 </p>
               </div>
               <img
-                src="/healthcare-dashboard.svg"
-                alt=""
-                aria-hidden="true"
+                src={heroImage}
+                alt={heroImageAlt}
                 className="hidden sm:block w-44 md:w-56 shrink-0 drop-shadow-sm"
               />
             </section>
@@ -310,10 +326,7 @@ export function DashboardLayout({
               </p>
               <p>
                 <span className="font-semibold text-slate-700">Scheduled:</span>{' '}
-                {new Date(dueDose.scheduledFor).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit'
-                })}
+                {formatKolkataTime(dueDose.scheduledFor)} IST
               </p>
               {dueDose.instructions && (
                 <p>
@@ -322,7 +335,12 @@ export function DashboardLayout({
                 </p>
               )}
             </div>
-            <div className="mt-5 grid grid-cols-3 gap-2">
+            {reminderSoundEnabled && reminderAudioUnavailable && (
+              <p role="status" className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
+                Your browser blocked reminder audio. Use the medicine reminder settings to test sound or review browser audio permissions. This visible reminder will continue to work.
+              </p>
+            )}
+            <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
                 onClick={() => void handleDosePopupAction('TAKEN')}
@@ -343,6 +361,13 @@ export function DashboardLayout({
                 className="py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold transition"
               >
                 Skip
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDosePopupAction('MISSED')}
+                className="py-2.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold transition"
+              >
+                Missed
               </button>
             </div>
           </div>

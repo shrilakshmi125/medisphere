@@ -1,4 +1,4 @@
-import { Request, Response } from 'express';
+﻿import { Request, Response } from 'express';
 import {
   BloodGroup,
   ContactMethod,
@@ -6,22 +6,286 @@ import {
   DonorContactRequestStatus,
   DonorRequestStatus,
   DonorResponseStatus,
+  OrganPledgeStatus,
   RelationshipStatus,
-  UserRole
+  UserRole,
+  VerificationStatus
 } from '@prisma/client';
 import { prisma } from '../config/prisma.js';
+import { env } from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { findMatchingDonors } from '../services/donorMatchingService.js';
 import { assertCaretakerPermission, getActiveCaretakersForPatient } from '../services/caretakerAccessService.js';
 import { createNotification } from '../services/notificationService.js';
+import { notifyDonorRequestParties } from '../services/donorRequestNotificationService.js';
 import { formatBloodGroup } from '../utils/bloodCompatibility.js';
 import { logAudit } from '../utils/audit.js';
 
+async function isActiveDoctorForPatient(doctorId: string, patientId: string): Promise<boolean> {
+  const relationship = await prisma.patientDoctorRelationship.findUnique({
+    where: { patientId_doctorId: { patientId, doctorId } },
+    select: { status: true }
+  });
+  return relationship?.status === RelationshipStatus.ACTIVE;
+}
+
+function getOrganCategoryAliases(category: string): string[] {
+  const normalized = category.trim().toLowerCase();
+  const aliasGroups: string[][] = [
+    ['kidney', 'kidneys'],
+    ['cornea', 'corneas'],
+    ['lung', 'lungs'],
+    ['liver'],
+    ['heart'],
+    ['tissue'],
+    ['other']
+  ];
+  for (const group of aliasGroups) {
+    if (group.includes(normalized)) {
+      return group;
+    }
+  }
+  return [normalized];
+}
+
+function organPreferencesMatchCategory(preferences: string[], category: string): boolean {
+  const aliases = getOrganCategoryAliases(category);
+  return preferences.some((pref) => aliases.includes(pref.trim().toLowerCase()));
+}
+
+async function assertVerifiedDoctor(userId: string): Promise<boolean> {
+  const doctor = await prisma.doctorProfile.findUnique({
+    where: { userId },
+    select: {
+      id: true,
+      isVerified: true,
+      registrationNumber: true,
+      verification: { select: { status: true } }
+    }
+  });
+  const verified =
+    Boolean(doctor?.isVerified) ||
+    doctor?.verification?.status === VerificationStatus.VERIFIED;
+
+  if (!verified) {
+    if (env.demoDoctorPledgeAccess && !env.isProd) return true;
+    throw new AppError(
+      'Official medical verification is required to view donor organ pledge records.',
+      403,
+      {
+        code: 'DOCTOR_VERIFICATION_REQUIRED',
+        verificationStatus: doctor?.verification?.status ?? VerificationStatus.PENDING,
+        registrationNumber: doctor?.registrationNumber ?? null
+      }
+    );
+  }
+
+  // Keep DoctorProfile.isVerified synchronized if DoctorVerification was marked VERIFIED
+  if (doctor && !doctor.isVerified && doctor.verification?.status === VerificationStatus.VERIFIED) {
+    await prisma.doctorProfile.update({
+      where: { id: doctor.id },
+      data: { isVerified: true }
+    });
+  }
+  return false;
+}
+
+export async function getOrganPledge(req: Request, res: Response): Promise<void> {
+  const donorId = req.user!.id;
+  const pledge = await prisma.organPledge.findUnique({
+    where: { donorId },
+    include: {
+      events: {
+        orderBy: { createdAt: 'desc' },
+        take: 25
+      }
+    }
+  });
+  res.json({ pledge });
+}
+
+export async function updateOrganPledge(req: Request, res: Response): Promise<void> {
+  const donorId = req.user!.id;
+  const {
+    categories,
+    consentVisibility,
+    consentContact,
+    preferredContact,
+    allowPhoneSharing
+  } = req.body as {
+    categories: string[];
+    consentVisibility: boolean;
+    consentContact: boolean;
+    preferredContact: ContactMethod;
+    allowPhoneSharing: boolean;
+  };
+
+  const normalizedCategories = [...new Set(categories.map((category) => category.trim()))];
+  if (normalizedCategories.length === 0) {
+    throw new AppError('At least one organ category is required', 400);
+  }
+  if (consentContact && !consentVisibility) {
+    throw new AppError('Contact consent requires pledge visibility consent', 400);
+  }
+
+  const existing = await prisma.organPledge.findUnique({ where: { donorId } });
+  const affectedContactRequests = !consentVisibility || !consentContact
+    ? await prisma.donorContactRequest.findMany({
+        where: {
+          donorId,
+          status: {
+            in: [DonorContactRequestStatus.PENDING, DonorContactRequestStatus.ACCEPTED]
+          }
+        },
+        select: { id: true, requesterId: true }
+      })
+    : [];
+  const pledge = await prisma.$transaction(async (tx) => {
+    const updated = await tx.organPledge.upsert({
+      where: { donorId },
+      create: {
+        donorId,
+        status: OrganPledgeStatus.ACTIVE,
+        categories: normalizedCategories,
+        consentVisibility,
+        consentContact,
+        preferredContact,
+        allowPhoneSharing:
+          preferredContact === ContactMethod.PHONE && allowPhoneSharing
+      },
+      update: {
+        status: OrganPledgeStatus.ACTIVE,
+        categories: normalizedCategories,
+        consentVisibility,
+        consentContact,
+        preferredContact,
+        allowPhoneSharing:
+          preferredContact === ContactMethod.PHONE && allowPhoneSharing,
+        withdrawnAt: null
+      }
+    });
+
+    await tx.donorProfile.update({
+      where: { userId: donorId },
+      data: {
+        consentOrganInterest: true,
+        consentOrganVisibility: consentVisibility,
+        consentOrganContact: consentContact,
+        organPreferences: normalizedCategories,
+        preferredContact,
+        allowPhoneSharing:
+          preferredContact === ContactMethod.PHONE && allowPhoneSharing,
+        donationType: {
+          set: DonationType.BOTH
+        }
+      }
+    });
+
+    await tx.organPledgeEvent.create({
+      data: {
+        pledgeId: updated.id,
+        actorId: donorId,
+        action: existing ? 'UPDATED' : 'CREATED',
+        details: {
+          categories: normalizedCategories,
+          consentVisibility,
+          consentContact
+        }
+      }
+    });
+
+    if (affectedContactRequests.length > 0) {
+      await tx.donorContactRequest.updateMany({
+        where: {
+          id: { in: affectedContactRequests.map((request) => request.id) },
+          status: {
+            in: [DonorContactRequestStatus.PENDING, DonorContactRequestStatus.ACCEPTED]
+          }
+        },
+        data: { status: DonorContactRequestStatus.WITHDRAWN }
+      });
+    }
+
+    return updated;
+  });
+
+  for (const contactRequest of affectedContactRequests) {
+    await createNotification({
+      userId: contactRequest.requesterId,
+      type: 'ORGAN_PLEDGE_CONTACT_CLOSED',
+      title: 'Organ Pledge Contact Closed',
+      body: 'The donor changed consent and closed active organ contact requests.',
+      entityType: 'DonorContactRequest',
+      entityId: contactRequest.id
+    });
+  }
+
+  await logAudit({
+    actorId: donorId,
+    action: existing ? 'ORGAN_PLEDGE_UPDATED' : 'ORGAN_PLEDGE_CREATED',
+    resourceType: 'OrganPledge',
+    resourceId: pledge.id,
+    ipAddress: req.ip
+  });
+
+  res.json({ pledge });
+}
+
 export async function searchDonors(req: Request, res: Response): Promise<void> {
+  const actor = req.user!;
   const bloodGroup = req.query.bloodGroup as BloodGroup | undefined;
   const city = typeof req.query.city === 'string' ? req.query.city : undefined;
   const lat = req.query.latitude ? Number(req.query.latitude) : null;
   const lon = req.query.longitude ? Number(req.query.longitude) : null;
+  const allDonors = req.query.all === 'true';
+
+  if (actor.role === UserRole.CARETAKER) {
+    const links = await prisma.caretakerPatientRelationship.findMany({
+      where: {
+        caretakerId: actor.id,
+        status: RelationshipStatus.ACTIVE,
+        permissions: { assistDonorRequests: true }
+      },
+      select: { patientId: true }
+    });
+    if (links.length === 0) {
+      throw new AppError('Donor assistance permission is required for your linked patient', 403);
+    }
+  }
+
+  if (allDonors && !bloodGroup) {
+    const profiles = await prisma.donorProfile.findMany({
+      where: {
+        ...(req.query.includeUnavailable !== 'true' ? { isAvailable: true } : {}),
+        ...(city ? { location: { city: { contains: city, mode: 'insensitive' } } } : {}),
+        user: { isActive: true }
+      },
+      include: {
+        location: { select: { city: true, state: true } }
+      },
+      orderBy: [{ isAvailable: 'desc' }, { updatedAt: 'desc' }]
+    });
+
+    res.json({
+      donors: profiles.map((donor, idx) => ({
+        displayLabel: `Registered Donor #${idx + 1}`,
+        bloodGroup: donor.bloodGroup,
+        donationType: donor.donationType,
+        isAvailable: donor.isAvailable,
+        organPreferences: donor.consentOrganVisibility ? donor.organPreferences : [],
+        city: donor.location?.city ?? null,
+        state: donor.location?.state ?? null,
+        distanceKm: null,
+        contactPreview:
+          donor.preferredContact === ContactMethod.IN_APP
+            ? 'In-app messaging (consent-protected)'
+            : donor.allowPhoneSharing
+              ? 'Phone sharing enabled upon request acceptance'
+              : 'In-app consent required'
+      }))
+    });
+    return;
+  }
 
   if (!bloodGroup || !Object.values(BloodGroup).includes(bloodGroup)) {
     throw new AppError('Valid bloodGroup query parameter is required', 400);
@@ -36,10 +300,13 @@ export async function searchDonors(req: Request, res: Response): Promise<void> {
   });
 
   res.json({
-    donors: donors.map((donor) => ({
+    donors: donors.map((donor, idx) => ({
+      displayLabel: `Compatible Donor #${idx + 1}`,
       bloodGroup: donor.bloodGroup,
       donationType: donor.donationType,
+      isAvailable: donor.isAvailable,
       city: donor.city,
+      state: donor.state,
       distanceKm: donor.distanceKm,
       contactPreview: donor.contactPreview
     }))
@@ -51,35 +318,64 @@ export async function searchOrganPledges(req: Request, res: Response): Promise<v
   if (actor.role !== UserRole.DOCTOR && actor.role !== UserRole.PATIENT) {
     throw new AppError('Organ pledge discovery is available to patients and doctors only', 403);
   }
-  if (actor.role === UserRole.DOCTOR) {
-    const doctor = await prisma.doctorProfile.findUnique({
-      where: { userId: actor.id },
-      select: { isVerified: true }
-    });
-    if (!doctor?.isVerified) {
-      throw new AppError('Only verified doctors can discover organ pledges', 403);
-    }
-  }
-  const profiles = await prisma.donorProfile.findMany({
+  const demoAccess =
+    actor.role === UserRole.DOCTOR ? await assertVerifiedDoctor(actor.id) : false;
+
+  const categoryFilter =
+    typeof req.query.category === 'string' && req.query.category.trim()
+      ? req.query.category.trim()
+      : undefined;
+  const cityFilter =
+    typeof req.query.city === 'string' && req.query.city.trim()
+      ? req.query.city.trim().toLowerCase()
+      : undefined;
+  const contactOnly = req.query.contactOnly === 'true';
+
+  const pledges = await prisma.organPledge.findMany({
     where: {
-      consentOrganInterest: true,
-      consentOrganVisibility: true,
-      isAvailable: true,
-      organPreferences: { isEmpty: false },
-      user: { isActive: true }
+      status: OrganPledgeStatus.ACTIVE,
+      consentVisibility: true,
+      categories: { isEmpty: false },
+      ...(contactOnly ? { consentContact: true } : {}),
+      donor: {
+        isActive: true,
+        donorProfile: { isAvailable: true }
+      }
     },
     select: {
-      userId: true,
-      organPreferences: true,
-      consentOrganContact: true,
+      donorId: true,
+      categories: true,
+      consentContact: true,
       preferredContact: true,
       allowPhoneSharing: true,
-      location: { select: { city: true } }
+      updatedAt: true,
+      donor: {
+        select: {
+          donorProfile: {
+            select: {
+              bloodGroup: true,
+              medicalEligibilityNote: true,
+              location: { select: { city: true, state: true } }
+            }
+          }
+        }
+      }
     }
   });
 
+  const filteredPledges = pledges.filter((pledge) => {
+    if (categoryFilter && !organPreferencesMatchCategory(pledge.categories, categoryFilter)) {
+      return false;
+    }
+    if (cityFilter) {
+      const pCity = pledge.donor.donorProfile?.location?.city?.toLowerCase() ?? '';
+      if (!pCity.includes(cityFilter)) return false;
+    }
+    return true;
+  });
+
   if (actor.role === UserRole.PATIENT) {
-    const counts = profiles.flatMap((profile) => profile.organPreferences).reduce<Record<string, number>>(
+    const counts = filteredPledges.flatMap((pledge) => pledge.categories).reduce<Record<string, number>>(
       (result, category) => {
         result[category] = (result[category] ?? 0) + 1;
         return result;
@@ -94,43 +390,42 @@ export async function searchOrganPledges(req: Request, res: Response): Promise<v
   }
 
   res.json({
-    pledges: profiles.map((profile, index) => ({
-      donorRef: profile.userId,
+    pledges: filteredPledges.map((pledge, index) => ({
+      donorRef: pledge.donorId,
       displayLabel: `Consenting donor ${index + 1}`,
-      categories: profile.organPreferences,
-      city: profile.location?.city ?? null,
-      contactAllowed: profile.consentOrganContact,
-      preferredContact: profile.consentOrganContact ? profile.preferredContact : null,
+      bloodGroup: pledge.donor.donorProfile?.bloodGroup,
+      categories: pledge.categories,
+      city: pledge.donor.donorProfile?.location?.city ?? null,
+      state: pledge.donor.donorProfile?.location?.state ?? null,
+      contactAllowed: pledge.consentContact,
+      preferredContact: pledge.consentContact ? pledge.preferredContact : null,
       phoneMayBeShared:
-        profile.consentOrganContact &&
-        profile.preferredContact === ContactMethod.PHONE &&
-        profile.allowPhoneSharing
+        pledge.consentContact &&
+        pledge.preferredContact === ContactMethod.PHONE &&
+        pledge.allowPhoneSharing,
+      updatedAt: pledge.updatedAt
     })),
-    notice: 'Pledge categories are not medical eligibility or compatibility determinations.'
+    notice: demoAccess
+      ? 'DEMO ACCESS: This doctor account is not officially verified. Pledge categories are not medical eligibility or compatibility determinations.'
+      : 'Pledge categories are not medical eligibility or compatibility determinations.',
+    demoAccess
   });
 }
 
 export async function createOrganContactRequest(req: Request, res: Response): Promise<void> {
   const actor = req.user!;
   const { donorId, reason } = req.body as { donorId: string; reason: string };
-  const doctor = await prisma.doctorProfile.findUnique({
-    where: { userId: actor.id },
-    select: { isVerified: true }
-  });
-  if (!doctor?.isVerified) {
-    throw new AppError('Only verified doctors can request donor contact', 403);
-  }
-  const donor = await prisma.donorProfile.findFirst({
+  const demoAccess = await assertVerifiedDoctor(actor.id);
+  const donor = await prisma.organPledge.findFirst({
     where: {
-      userId: donorId,
-      isAvailable: true,
-      consentOrganInterest: true,
-      consentOrganVisibility: true,
-      consentOrganContact: true,
-      organPreferences: { isEmpty: false },
-      user: { isActive: true }
+      donorId,
+      status: OrganPledgeStatus.ACTIVE,
+      consentVisibility: true,
+      consentContact: true,
+      categories: { isEmpty: false },
+      donor: { isActive: true, donorProfile: { isAvailable: true } }
     },
-    select: { userId: true }
+    select: { donorId: true }
   });
   if (!donor) {
     throw new AppError('This donor is not currently discoverable or has not consented to contact', 404);
@@ -159,7 +454,7 @@ export async function createOrganContactRequest(req: Request, res: Response): Pr
     resourceId: requestRecord.id,
     ipAddress: req.ip
   });
-  res.status(201).json({ request: requestRecord });
+  res.status(201).json({ request: requestRecord, demoAccess });
 }
 
 export async function listOrganContactRequests(req: Request, res: Response): Promise<void> {
@@ -320,6 +615,15 @@ export async function createDonorRequest(req: Request, res: Response): Promise<v
     patientId = actor.id;
   } else if (actor.role === UserRole.DOCTOR) {
     doctorId = actor.id;
+    if (patientId) {
+      const relationship = await prisma.patientDoctorRelationship.findUnique({
+        where: { patientId_doctorId: { patientId, doctorId: actor.id } },
+        select: { status: true }
+      });
+      if (relationship?.status !== RelationshipStatus.ACTIVE) {
+        throw new AppError('An active patient relationship is required for this request', 403);
+      }
+    }
   } else if (actor.role === UserRole.CARETAKER) {
     if (!patientId) {
       throw new AppError('Caretaker must specify patientId when creating a donor request', 400);
@@ -350,14 +654,17 @@ export async function createDonorRequest(req: Request, res: Response): Promise<v
         isAvailable: true,
         consentOrganInterest: true,
         consentOrganVisibility: true,
-        organPreferences: body.requestedDonationCategory
-          ? { has: body.requestedDonationCategory }
-          : { isEmpty: false },
+        organPreferences: { isEmpty: false },
         user: { isActive: true }
       },
-      select: { userId: true }
+      select: { userId: true, organPreferences: true }
     });
-    matchedDonors = organProfiles.map((profile) => ({ donorId: profile.userId }));
+    const filtered = body.requestedDonationCategory
+      ? organProfiles.filter((p) =>
+          organPreferencesMatchCategory(p.organPreferences, body.requestedDonationCategory)
+        )
+      : organProfiles;
+    matchedDonors = filtered.map((profile) => ({ donorId: profile.userId }));
   } else {
     matchedDonors = await findMatchingDonors({
       bloodGroup: body.requestedBloodGroup,
@@ -425,30 +732,15 @@ export async function createDonorRequest(req: Request, res: Response): Promise<v
     });
   }
 
-  if (patientId && patientId !== actor.id) {
-    await createNotification({
-      userId: patientId,
+  await notifyDonorRequestParties(
+    createdRequest.id,
+    actor.id,
+    {
       type: 'DONOR_REQUEST_CREATED',
       title: `Donor Request Created (${bgLabel})`,
-      body: `A ${body.urgency.toLowerCase()} blood request at ${body.hospitalName} notified ${matchedDonors.length} compatible donor(s).`,
-      entityType: 'DonorRequest',
-      entityId: createdRequest.id
-    });
-
-    const caretakers = await getActiveCaretakersForPatient(patientId, 'assistDonorRequests');
-    for (const ct of caretakers) {
-      if (ct.caretakerId !== actor.id) {
-        await createNotification({
-          userId: ct.caretakerId,
-          type: 'CARETAKER_DONOR_REQUEST',
-          title: `Donor Request Update (${bgLabel})`,
-          body: `Notified ${matchedDonors.length} compatible donor(s) for ${body.hospitalName}.`,
-          entityType: 'DonorRequest',
-          entityId: createdRequest.id
-        });
-      }
+      body: `A ${body.urgency.toLowerCase()} request at ${body.hospitalName} notified ${matchedDonors.length} compatible donor(s).`
     }
-  }
+  );
 
   await logAudit({
     actorId: actor.id,
@@ -478,8 +770,18 @@ export async function listDonorRequests(req: Request, res: Response): Promise<vo
       responses: { some: { donorId: actor.id } }
     };
   } else if (actor.role === UserRole.DOCTOR) {
+    const linkedPatients = await prisma.patientDoctorRelationship.findMany({
+      where: { doctorId: actor.id, status: RelationshipStatus.ACTIVE },
+      select: { patientId: true }
+    });
     where = {
-      OR: [{ doctorId: actor.id }, { createdById: actor.id }]
+      OR: [
+        { doctorId: actor.id },
+        { createdById: actor.id },
+        ...(linkedPatients.length > 0
+          ? [{ patientId: { in: linkedPatients.map((relationship) => relationship.patientId) } }]
+          : [])
+      ]
     };
   } else if (actor.role === UserRole.PATIENT) {
     where = {
@@ -495,9 +797,7 @@ export async function listDonorRequests(req: Request, res: Response): Promise<vo
       select: { patientId: true }
     });
     const allowedPatientIds = links.map((l) => l.patientId);
-    where = {
-      OR: [{ createdById: actor.id }, { patientId: { in: allowedPatientIds } }]
-    };
+    where = { patientId: { in: allowedPatientIds } };
   } else {
     where = {};
   }
@@ -584,10 +884,17 @@ export async function respondToDonorRequest(req: Request, res: Response): Promis
 
   const request = await prisma.donorRequest.findUnique({
     where: { id: requestId },
-    include: { createdBy: { select: { id: true, fullName: true } } }
+    select: { id: true, hospitalName: true, status: true }
   });
   if (!request) {
     throw new AppError('Donor request not found', 404);
+  }
+  const invitedResponse = await prisma.donorResponse.findUnique({
+    where: { requestId_donorId: { requestId, donorId } },
+    select: { status: true }
+  });
+  if (!invitedResponse) {
+    throw new AppError('You are not an invited donor for this request', 403);
   }
   if (
     request.status === DonorRequestStatus.CANCELLED ||
@@ -634,37 +941,16 @@ export async function respondToDonorRequest(req: Request, res: Response): Promis
     return upserted;
   });
 
-  await createNotification({
-    userId: request.createdById,
-    type: 'DONOR_RESPONSE_RECEIVED',
-    title: `Donor Responded (${status})`,
-    body: `${req.user!.fullName} responded "${status}" to your blood request at ${request.hospitalName}.`,
-    entityType: 'DonorRequest',
-    entityId: requestId
-  });
-
-  if (request.patientId && request.patientId !== request.createdById) {
-    await createNotification({
-      userId: request.patientId,
+  await notifyDonorRequestParties(
+    requestId,
+    donorId,
+    {
       type: 'DONOR_RESPONSE_RECEIVED',
-      title: `Donor Update (${status})`,
-      body: `A compatible donor responded "${status}" for ${request.hospitalName}.`,
-      entityType: 'DonorRequest',
-      entityId: requestId
-    });
-
-    const caretakers = await getActiveCaretakersForPatient(request.patientId, 'assistDonorRequests');
-    for (const ct of caretakers) {
-      await createNotification({
-        userId: ct.caretakerId,
-        type: 'CARETAKER_DONOR_RESPONSE',
-        title: `Donor Update (${status})`,
-        body: `A compatible donor responded "${status}" for ${request.hospitalName}.`,
-        entityType: 'DonorRequest',
-        entityId: requestId
-      });
-    }
-  }
+      title: `Donor Responded (${status})`,
+      body: `A matched donor responded "${status}" to the request at ${request.hospitalName}.`
+    },
+    true
+  );
 
   await logAudit({
     actorId: donorId,
@@ -713,14 +999,16 @@ export async function withdrawDonorResponse(req: Request, res: Response): Promis
     }
   });
 
-  await createNotification({
-    userId: request.createdById,
-    type: 'DONOR_RESPONSE_WITHDRAWN',
-    title: 'Donor Response Withdrawn',
-    body: 'A compatible donor withdrew their pending response.',
-    entityType: 'DonorRequest',
-    entityId: requestId
-  });
+  await notifyDonorRequestParties(
+    requestId,
+    donorId,
+    {
+      type: 'DONOR_RESPONSE_WITHDRAWN',
+      title: 'Donor Response Withdrawn',
+      body: `A donor withdrew their response for the request at ${request.hospitalName}.`
+    },
+    true
+  );
   await logAudit({
     actorId: donorId,
     action: 'DONOR_RESPONSE_WITHDRAWN',
@@ -737,11 +1025,19 @@ export async function cancelDonorRequest(req: Request, res: Response): Promise<v
   const existing = await prisma.donorRequest.findUnique({ where: { id: requestId } });
   if (!existing) throw new AppError('Donor request not found', 404);
 
-  const isCreator = existing.createdById === actor.id;
+  const isCreator = actor.role !== UserRole.CARETAKER && existing.createdById === actor.id;
   const isAssignedDoctor = actor.role === UserRole.DOCTOR && existing.doctorId === actor.id;
   const isPatient = actor.role === UserRole.PATIENT && existing.patientId === actor.id;
-  const isCaretakerCreator = actor.role === UserRole.CARETAKER && isCreator;
-  if (!isCreator && !isAssignedDoctor && !isPatient && !isCaretakerCreator) {
+  const isLinkedDoctor =
+    actor.role === UserRole.DOCTOR &&
+    existing.patientId !== null &&
+    (await isActiveDoctorForPatient(actor.id, existing.patientId));
+  const isAuthorisedCaretaker =
+    actor.role === UserRole.CARETAKER && existing.patientId !== null;
+  if (actor.role === UserRole.CARETAKER && existing.patientId) {
+    await assertCaretakerPermission(actor.id, existing.patientId, 'assistDonorRequests');
+  }
+  if (!isCreator && !isAssignedDoctor && !isLinkedDoctor && !isPatient && !isAuthorisedCaretaker) {
     throw new AppError('Not authorised to cancel this donor request', 403);
   }
   if (
@@ -760,12 +1056,30 @@ export async function cancelDonorRequest(req: Request, res: Response): Promise<v
     await tx.donorResponse.updateMany({
       where: {
         requestId,
-        status: { in: [DonorResponseStatus.NOTIFIED, DonorResponseStatus.LATER] }
+        status: {
+          in: [
+            DonorResponseStatus.NOTIFIED,
+            DonorResponseStatus.LATER,
+            DonorResponseStatus.ACCEPTED,
+            DonorResponseStatus.CONTACTED
+          ]
+        }
       },
-      data: { status: DonorResponseStatus.WITHDRAWN }
+      data: { status: DonorResponseStatus.WITHDRAWN, consentToShareContact: false }
     });
     return request;
   });
+
+  await notifyDonorRequestParties(
+    requestId,
+    actor.id,
+    {
+      type: 'DONOR_REQUEST_CANCELLED',
+      title: 'Donor Request Cancelled',
+      body: `The donor request at ${existing.hospitalName} was cancelled.`
+    },
+    true
+  );
 
   await logAudit({
     actorId: actor.id,
@@ -792,31 +1106,122 @@ export async function updateDonorRequestStatus(req: Request, res: Response): Pro
     throw new AppError('Donor request not found', 404);
   }
 
-  const isCreator = existing.createdById === actor.id;
+  const isCreator = actor.role !== UserRole.CARETAKER && existing.createdById === actor.id;
   const isAssignedDoctor = actor.role === UserRole.DOCTOR && existing.doctorId === actor.id;
   const isPatient = actor.role === UserRole.PATIENT && existing.patientId === actor.id;
-  if (!isCreator && !isAssignedDoctor && !isPatient) {
+  const isLinkedDoctor =
+    actor.role === UserRole.DOCTOR &&
+    existing.patientId !== null &&
+    (await isActiveDoctorForPatient(actor.id, existing.patientId));
+  const isAuthorisedCaretaker =
+    actor.role === UserRole.CARETAKER && existing.patientId !== null;
+  if (actor.role === UserRole.CARETAKER && existing.patientId) {
+    await assertCaretakerPermission(actor.id, existing.patientId, 'assistDonorRequests');
+  }
+  if (!isCreator && !isAssignedDoctor && !isLinkedDoctor && !isPatient && !isAuthorisedCaretaker) {
     throw new AppError('Not authorised to update this donor request', 403);
   }
 
-  const updated = await prisma.$transaction(async (tx) => {
-    const reqUpdated = await tx.donorRequest.update({
-      where: { id: requestId },
-      data: { status }
+  const allowedNextStatuses: DonorRequestStatus[] = [
+    DonorRequestStatus.CONTACTED,
+    DonorRequestStatus.FULFILLED,
+    DonorRequestStatus.CANCELLED
+  ];
+  if (!allowedNextStatuses.includes(status)) {
+    throw new AppError('Unsupported donor request status transition', 400);
+  }
+  const activeStatuses: DonorRequestStatus[] = [
+    DonorRequestStatus.PENDING,
+    DonorRequestStatus.NOTIFYING,
+    DonorRequestStatus.RESPONDED,
+    DonorRequestStatus.ACCEPTED,
+    DonorRequestStatus.CONTACTED
+  ];
+  if (!activeStatuses.includes(existing.status)) {
+    throw new AppError('This donor request is already finalised', 400);
+  }
+
+  if (status === DonorRequestStatus.CONTACTED || status === DonorRequestStatus.FULFILLED) {
+    if (!donorId) {
+      throw new AppError('A responding donor must be selected for this status change', 400);
+    }
+    const response = await prisma.donorResponse.findUnique({
+      where: { requestId_donorId: { requestId, donorId } },
+      select: { status: true }
     });
+    const acceptedStatuses: DonorResponseStatus[] = [
+      DonorResponseStatus.ACCEPTED,
+      DonorResponseStatus.CONTACTED
+    ];
+    if (!response || !acceptedStatuses.includes(response.status)) {
+      throw new AppError('Only a donor who accepted this request can be contacted or fulfilled', 409);
+    }
+    if (status === DonorRequestStatus.CONTACTED && existing.status !== DonorRequestStatus.ACCEPTED) {
+      throw new AppError('Only accepted donor requests can be marked contacted', 409);
+    }
+    if (
+      status === DonorRequestStatus.FULFILLED &&
+      unitsDonated !== undefined &&
+      unitsDonated > existing.unitsNeeded
+    ) {
+      throw new AppError('Donated units cannot exceed the number of requested units', 400);
+    }
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (status === DonorRequestStatus.CANCELLED) {
+      await tx.donorResponse.updateMany({
+        where: {
+          requestId,
+          status: {
+            in: [
+              DonorResponseStatus.NOTIFIED,
+              DonorResponseStatus.LATER,
+              DonorResponseStatus.ACCEPTED,
+              DonorResponseStatus.CONTACTED
+            ]
+          }
+        },
+        data: { status: DonorResponseStatus.WITHDRAWN, consentToShareContact: false }
+      });
+    }
+    const allowedCurrentStatuses =
+      status === DonorRequestStatus.CONTACTED
+        ? [DonorRequestStatus.ACCEPTED]
+        : status === DonorRequestStatus.FULFILLED
+          ? [DonorRequestStatus.ACCEPTED, DonorRequestStatus.CONTACTED]
+          : activeStatuses;
+    const claimedRequest = await tx.donorRequest.updateMany({
+      data: { status },
+      where: { id: requestId, status: { in: allowedCurrentStatuses } }
+    });
+    if (claimedRequest.count === 0) {
+      throw new AppError('This donor request has already changed status', 409);
+    }
+    const reqUpdated = await tx.donorRequest.findUniqueOrThrow({ where: { id: requestId } });
 
     if (status === DonorRequestStatus.CONTACTED && donorId) {
-      await tx.donorResponse.updateMany({
-        where: { requestId, donorId },
+      const updatedResponse = await tx.donorResponse.updateMany({
+        where: { requestId, donorId, status: DonorResponseStatus.ACCEPTED },
         data: { status: DonorResponseStatus.CONTACTED }
       });
+      if (updatedResponse.count === 0) {
+        throw new AppError('The donor response is no longer available', 409);
+      }
     }
 
     if (status === DonorRequestStatus.FULFILLED && donorId) {
-      await tx.donorResponse.updateMany({
-        where: { requestId, donorId },
+      const updatedResponse = await tx.donorResponse.updateMany({
+        where: {
+          requestId,
+          donorId,
+          status: { in: [DonorResponseStatus.ACCEPTED, DonorResponseStatus.CONTACTED] }
+        },
         data: { status: DonorResponseStatus.COMPLETED }
       });
+      if (updatedResponse.count === 0) {
+        throw new AppError('The donor response is no longer available', 409);
+      }
       await tx.donationHistory.create({
         data: {
           donorId,
@@ -837,6 +1242,17 @@ export async function updateDonorRequestStatus(req: Request, res: Response): Pro
 
     return reqUpdated;
   });
+
+  await notifyDonorRequestParties(
+    requestId,
+    actor.id,
+    {
+      type: `DONOR_REQUEST_${status}`,
+      title: `Donor Request ${status.toLowerCase()}`,
+      body: `The donor request at ${existing.hospitalName} is now ${status.toLowerCase()}.`
+    },
+    true
+  );
 
   await logAudit({
     actorId: actor.id,
@@ -886,4 +1302,109 @@ export async function addDonationHistoryEntry(req: Request, res: Response): Prom
   });
 
   res.status(201).json({ entry });
+}
+
+export async function deleteDonationHistoryEntry(req: Request, res: Response): Promise<void> {
+  const donorId = req.user!.id;
+  const entryId = String(req.params.id);
+
+  const entry = await prisma.donationHistory.findUnique({ where: { id: entryId } });
+  if (!entry || entry.donorId !== donorId) {
+    throw new AppError('Donation history record not found', 404);
+  }
+  if (entry.requestId || entry.verifiedByDoctorId) {
+    throw new AppError('Clinically verified or request-linked donation records cannot be deleted', 400);
+  }
+
+  await prisma.donationHistory.delete({ where: { id: entryId } });
+  await logAudit({
+    actorId: donorId,
+    action: 'DONATION_HISTORY_DELETED',
+    resourceType: 'DonationHistory',
+    resourceId: entryId,
+    ipAddress: req.ip
+  });
+  res.json({ message: 'Donation history entry deleted' });
+}
+
+export async function withdrawOrganPledge(req: Request, res: Response): Promise<void> {
+  const donorId = req.user!.id;
+  const profile = await prisma.donorProfile.findUnique({ where: { userId: donorId } });
+  if (!profile) {
+    throw new AppError('Donor profile not found', 404);
+  }
+
+  const pendingContactRequests = await prisma.donorContactRequest.findMany({
+    where: {
+      donorId,
+      status: { in: [DonorContactRequestStatus.PENDING, DonorContactRequestStatus.ACCEPTED] }
+    },
+    select: { id: true, requesterId: true }
+  });
+
+  await prisma.$transaction(async (tx) => {
+    await tx.donorProfile.update({
+      where: { userId: donorId },
+      data: {
+        consentOrganInterest: false,
+        consentOrganVisibility: false,
+        consentOrganContact: false,
+        organPreferences: [],
+        donationType:
+          profile.donationType === DonationType.ORGAN ? DonationType.BLOOD : profile.donationType
+      }
+    });
+
+    const pledge = await tx.organPledge.findUnique({ where: { donorId } });
+    if (pledge && pledge.status === OrganPledgeStatus.ACTIVE) {
+      await tx.organPledge.update({
+        where: { id: pledge.id },
+        data: {
+          status: OrganPledgeStatus.WITHDRAWN,
+          consentVisibility: false,
+          consentContact: false,
+          withdrawnAt: new Date()
+        }
+      });
+      await tx.organPledgeEvent.create({
+        data: {
+          pledgeId: pledge.id,
+          actorId: donorId,
+          action: 'WITHDRAWN',
+          details: { reason: 'Donor withdrew pledge' }
+        }
+      });
+    }
+
+    if (pendingContactRequests.length > 0) {
+      await tx.donorContactRequest.updateMany({
+        where: {
+          donorId,
+          status: { in: [DonorContactRequestStatus.PENDING, DonorContactRequestStatus.ACCEPTED] }
+        },
+        data: { status: DonorContactRequestStatus.WITHDRAWN }
+      });
+    }
+  });
+
+  for (const contactReq of pendingContactRequests) {
+    await createNotification({
+      userId: contactReq.requesterId,
+      type: 'ORGAN_PLEDGE_WITHDRAWN',
+      title: 'Donor Withdrew Organ Pledge',
+      body: 'A donor withdrew their organ pledge and closed active contact requests.',
+      entityType: 'DonorContactRequest',
+      entityId: contactReq.id
+    });
+  }
+
+  await logAudit({
+    actorId: donorId,
+    action: 'ORGAN_PLEDGE_WITHDRAWN',
+    resourceType: 'DonorProfile',
+    resourceId: profile.id,
+    ipAddress: req.ip
+  });
+
+  res.json({ message: 'Organ pledge withdrawn and contact requests closed' });
 }

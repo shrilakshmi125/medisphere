@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { RelationshipStatus, UserRole } from '@prisma/client';
+import { OrganPledgeStatus, RelationshipStatus, UserRole } from '@prisma/client';
 import { prisma } from '../config/prisma.js';
 import { env } from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
@@ -136,6 +136,10 @@ export async function register(req: Request, res: Response): Promise<void> {
         }
       });
     } else if (data.role === UserRole.DONOR) {
+      const organVisibility = Boolean(data.consentOrganVisibility);
+      const organContact = organVisibility && Boolean(data.consentOrganContact);
+      const allowPhoneSharing =
+        data.preferredContact === 'PHONE' && Boolean(data.allowPhoneSharing);
       await tx.donorProfile.create({
         data: {
           userId: user.id,
@@ -143,17 +147,44 @@ export async function register(req: Request, res: Response): Promise<void> {
           donationType: data.donationType,
           isAvailable: data.isAvailable,
           preferredContact: data.preferredContact,
-          allowPhoneSharing: data.allowPhoneSharing,
+          allowPhoneSharing,
           consentBloodDonation: data.consentBloodDonation,
           consentOrganInterest: data.consentOrganInterest,
-          consentOrganVisibility: data.consentOrganVisibility,
-          consentOrganContact: data.consentOrganContact,
+          consentOrganVisibility: organVisibility,
+          consentOrganContact: organContact,
           organPreferences: data.organPreferences ?? [],
           lastDonationDate: data.lastDonationDate ? new Date(data.lastDonationDate) : null,
           medicalEligibilityNote: data.medicalEligibilityNote ?? null,
           locationId
         }
       });
+      if (data.consentOrganInterest && data.organPreferences.length > 0) {
+        const pledge = await tx.organPledge.create({
+          data: {
+            donorId: user.id,
+            status: OrganPledgeStatus.ACTIVE,
+            categories: data.organPreferences,
+            consentVisibility: organVisibility,
+            consentContact: organContact,
+            preferredContact: data.preferredContact,
+            allowPhoneSharing:
+              allowPhoneSharing
+          }
+        });
+        await tx.organPledgeEvent.create({
+          data: {
+            pledgeId: pledge.id,
+            actorId: user.id,
+            action: 'CREATED',
+            details: {
+              source: 'REGISTRATION',
+              categories: data.organPreferences,
+              consentVisibility: organVisibility,
+              consentContact: organContact
+            }
+          }
+        });
+      }
     } else if (data.role === UserRole.CARETAKER) {
       await tx.caretakerProfile.create({
         data: {
@@ -255,7 +286,10 @@ export async function login(req: Request, res: Response): Promise<void> {
   const user = await prisma.user.findUnique({
     where: { email },
     include: {
-      doctorProfile: { select: { isVerified: true } }
+      patientProfile: { include: { location: true } },
+      doctorProfile: { include: { location: true, verification: true } },
+      donorProfile: { include: { location: true } },
+      caretakerProfile: { include: { location: true } }
     }
   });
 
@@ -291,7 +325,11 @@ export async function login(req: Request, res: Response): Promise<void> {
       role: user.role,
       profileImageUrl: user.profileImageUrl,
       emailVerified: user.emailVerified,
-      doctorVerified: user.doctorProfile?.isVerified ?? null
+      doctorVerified: user.doctorProfile?.isVerified ?? null,
+      patientProfile: user.patientProfile,
+      doctorProfile: user.doctorProfile,
+      donorProfile: user.donorProfile,
+      caretakerProfile: user.caretakerProfile
     },
     ...tokens
   });

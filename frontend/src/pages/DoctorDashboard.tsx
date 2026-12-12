@@ -24,18 +24,35 @@ import {
 } from 'recharts';
 import { api, getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useSocket } from '../context/SocketContext';
 import { useToast } from '../context/ToastContext';
 import { DashboardLayout, NavTab } from '../components/layout/DashboardLayout';
-import { EmptyState, StatusBadge } from '../components/ui/Common';
+import { ConfirmDialog, EmptyState, FeatureImage, StatusBadge } from '../components/ui/Common';
 import { MedicalRecordsPanel } from '../components/shared/MedicalRecordsPanel';
 import { MessagingPanel } from '../components/shared/MessagingPanel';
 import { ProfileSettingsPanel } from '../components/shared/ProfileSettingsPanel';
 import { PrescriptionConsentPanel } from '../components/shared/PrescriptionConsentPanel';
 import { OrganPledgeDiscoveryPanel } from '../components/shared/OrganPledgeDiscoveryPanel';
+import { AppointmentDetailsDialog } from '../components/shared/AppointmentDetailsDialog';
 import { BloodGroup, BLOOD_GROUP_LABELS } from '../types';
+import { ASSETS } from '../assets';
+
+function getKolkataDate(offsetDays = 0): string {
+  const date = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(date);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
+}
 
 export function DoctorDashboard() {
   const { user } = useAuth();
+  const { socket } = useSocket();
   const { toast } = useToast();
   const [tab, setTab] = useState('overview');
 
@@ -57,9 +74,7 @@ export function DoctorDashboard() {
     status: string;
     activeAppointment?: { patient: { fullName: string } } | null;
   }>>([]);
-  const [slotDate, setSlotDate] = useState(() =>
-    new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
-  );
+  const [slotDate, setSlotDate] = useState(() => getKolkataDate(1));
   const [slotStart, setSlotStart] = useState('09:00');
   const [slotEnd, setSlotEnd] = useState('12:00');
   const [slotDuration, setSlotDuration] = useState('30');
@@ -69,7 +84,29 @@ export function DoctorDashboard() {
     status: string;
     reason?: string | null;
     slot: { startTime: string; endTime: string };
-    patient: { id: string; fullName: string; email: string };
+    patient: {
+      id: string;
+      fullName: string;
+      email: string;
+      phone?: string | null;
+      patientProfile?: {
+        bloodGroup?: string | null;
+        age?: number | null;
+        gender?: string | null;
+        allergies?: string | null;
+        medicalNotes?: string | null;
+      } | null;
+    };
+    doctor?: {
+      fullName: string;
+      email?: string | null;
+      phone?: string | null;
+      doctorProfile?: {
+        specialization?: string | null;
+        hospitalName?: string | null;
+        clinicAddress?: string | null;
+      } | null;
+    };
   }>>([]);
   const [consultNoteDraft, setConsultNoteDraft] = useState<Record<string, string>>({});
 
@@ -88,13 +125,22 @@ export function DoctorDashboard() {
   const [rxFrequency, setRxFrequency] = useState('Twice daily');
   const [rxDays, setRxDays] = useState('7');
   const [rxInstructions, setRxInstructions] = useState('');
+  const [rxStatus, setRxStatus] = useState<'DRAFT' | 'ISSUED'>('ISSUED');
+  const [rxEditingId, setRxEditingId] = useState<string | null>(null);
   const [prescriptions, setPrescriptions] = useState<Array<{
     id: string;
     version: number;
     isLatest: boolean;
+    status: 'DRAFT' | 'ISSUED' | 'ARCHIVED';
     diagnosis?: string | null;
     patient: { id: string; fullName: string };
-    items: Array<{ medicineName: string; dosage: string; frequency: string; durationDays: number }>;
+    items: Array<{
+      medicineName: string;
+      dosage: string;
+      frequency: string;
+      durationDays: number;
+      instructions?: string | null;
+    }>;
   }>>([]);
 
   // Urgent Donor Request state
@@ -120,6 +166,14 @@ export function DoctorDashboard() {
   const [drUrgency, setDrUrgency] = useState<'NORMAL' | 'URGENT' | 'CRITICAL'>('CRITICAL');
   const [drPatientId, setDrPatientId] = useState('');
   const [drNotes, setDrNotes] = useState('');
+  const [selectedAppointment, setSelectedAppointment] = useState<
+    (typeof appointments)[number] | null
+  >(null);
+  const [prescriptionToDelete, setPrescriptionToDelete] = useState<
+    (typeof prescriptions)[number] | null
+  >(null);
+  const [slotToDelete, setSlotToDelete] = useState<string | null>(null);
+  const [donorRequestToCancel, setDonorRequestToCancel] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
@@ -149,6 +203,19 @@ export function DoctorDashboard() {
     void loadAll();
   }, [loadAll]);
 
+  useEffect(() => {
+    if (!socket) return;
+    const refreshDonorRequests = (notification: { entityType?: string }) => {
+      if (notification.entityType === 'DonorRequest') {
+        void loadAll();
+      }
+    };
+    socket.on('notification:new', refreshDonorRequests);
+    return () => {
+      socket.off('notification:new', refreshDonorRequests);
+    };
+  }, [loadAll, socket]);
+
   const handlePublishSlots = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -169,6 +236,7 @@ export function DoctorDashboard() {
     try {
       await api.delete(`/doctors/me/slots/${slotId}`);
       toast('Slot removed', 'success');
+      setSlotToDelete(null);
       await loadAll();
     } catch (err) {
       toast('Could not remove slot', 'error', getErrorMessage(err));
@@ -195,8 +263,9 @@ export function DoctorDashboard() {
   const handleIssuePrescription = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.post('/prescriptions', {
+      const payload = {
         patientId: rxPatientId,
+        status: rxStatus,
         diagnosis: rxDiagnosis || null,
         items: [
           {
@@ -208,14 +277,58 @@ export function DoctorDashboard() {
             reminderTimes: ['08:00', '20:00']
           }
         ]
-      });
-      toast('Prescription issued', 'success');
+      };
+      if (rxEditingId) {
+        await api.patch(`/prescriptions/${rxEditingId}`, payload);
+        toast(
+          rxStatus === 'DRAFT' ? 'Prescription draft updated' : 'Prescription issued',
+          'success'
+        );
+      } else {
+        await api.post('/prescriptions', payload);
+        toast(rxStatus === 'DRAFT' ? 'Prescription draft saved' : 'Prescription issued', 'success');
+      }
       setRxMedicine('');
       setRxDosage('');
       setRxInstructions('');
+      setRxDiagnosis('');
+      setRxEditingId(null);
+      setRxStatus('ISSUED');
       await loadAll();
     } catch (err) {
       toast('Failed to issue prescription', 'error', getErrorMessage(err));
+    }
+  };
+
+  const startEditingPrescription = (prescription: (typeof prescriptions)[number]) => {
+    const item = prescription.items[0];
+    if (!item) return;
+    setRxEditingId(prescription.id);
+    setRxPatientId(prescription.patient.id);
+    setRxDiagnosis(prescription.diagnosis ?? '');
+    setRxMedicine(item.medicineName);
+    setRxDosage(item.dosage);
+    setRxFrequency(item.frequency);
+    setRxDays(String(item.durationDays));
+    setRxInstructions(item.instructions ?? '');
+    setRxStatus('DRAFT');
+    setTab('patients');
+  };
+
+  const handleDeletePrescription = async () => {
+    if (!prescriptionToDelete) return;
+    try {
+      await api.delete(`/prescriptions/${prescriptionToDelete.id}`);
+      toast(
+        prescriptionToDelete.status === 'DRAFT'
+          ? 'Draft prescription deleted'
+          : 'Prescription archived',
+        'success'
+      );
+      setPrescriptionToDelete(null);
+      await loadAll();
+    } catch (err) {
+      toast('Could not delete prescription', 'error', getErrorMessage(err));
     }
   };
 
@@ -250,6 +363,7 @@ export function DoctorDashboard() {
     try {
       await api.patch(`/donors/requests/${requestId}/status`, { status, donorId });
       toast(`Request updated to ${status}`, 'success');
+      setDonorRequestToCancel(null);
       await loadAll();
     } catch (err) {
       toast('Failed to update donor request', 'error', getErrorMessage(err));
@@ -299,6 +413,8 @@ export function DoctorDashboard() {
       subtitle={`${user?.doctorProfile?.specialization ?? 'Physician'} • ${
         user?.doctorProfile?.isVerified ? 'Verified Clinician' : 'Verification Pending'
       }`}
+      heroImage={ASSETS.dashboardDoctor}
+      heroImageAlt="Doctor reviewing patient charts and appointments"
     >
       {!user?.doctorProfile?.isVerified && (
         <div className="mb-6 rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-center gap-3 text-xs text-amber-900">
@@ -368,6 +484,12 @@ export function DoctorDashboard() {
 
       {tab === 'slots' && (
         <div className="space-y-6">
+          <FeatureImage
+            src={ASSETS.doctorSlots}
+            alt="Doctor publishing appointment slots"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
           <form
             onSubmit={handlePublishSlots}
             className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4"
@@ -462,7 +584,7 @@ export function DoctorDashboard() {
                   {s.status !== 'BOOKED' && (
                     <button
                       type="button"
-                      onClick={() => void handleDeleteSlot(s.id)}
+                      onClick={() => setSlotToDelete(s.id)}
                       className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -477,6 +599,12 @@ export function DoctorDashboard() {
 
       {tab === 'appointments' && (
         <div className="space-y-4">
+          <FeatureImage
+            src={ASSETS.doctorAppointments}
+            alt="Doctor appointment details"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
           {appointments.length === 0 ? (
             <EmptyState
               icon={Calendar}
@@ -487,7 +615,15 @@ export function DoctorDashboard() {
             appointments.map((a) => (
               <div key={a.id} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedAppointment(a)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') setSelectedAppointment(a);
+                    }}
+                    className="cursor-pointer"
+                  >
                     <div className="flex items-center gap-2">
                       <h3 className="font-bold text-slate-900">{a.patient.fullName}</h3>
                       <StatusBadge status={a.status} />
@@ -546,6 +682,18 @@ export function DoctorDashboard() {
 
       {tab === 'patients' && (
         <div className="space-y-6">
+          <FeatureImage
+            src={ASSETS.doctorPatients}
+            alt="Doctor patient records and prescriptions"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <FeatureImage
+            src={ASSETS.doctorPrescriptions}
+            alt="Doctor prescription creation and revision"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
           {rxPatientId && <PrescriptionConsentPanel patientId={rxPatientId} />}
           <form
             onSubmit={handleIssuePrescription}
@@ -623,9 +771,21 @@ export function DoctorDashboard() {
                     type="submit"
                     className="px-5 py-2.5 rounded-xl bg-teal-600 text-white text-sm font-semibold"
                   >
-                    Save Prescription
+                    {rxEditingId
+                      ? 'Update Draft'
+                      : rxStatus === 'DRAFT'
+                        ? 'Save Draft'
+                        : 'Issue Prescription'}
                   </button>
                 </div>
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={rxStatus === 'DRAFT'}
+                    onChange={(event) => setRxStatus(event.target.checked ? 'DRAFT' : 'ISSUED')}
+                  />
+                  Save as an editable draft
+                </label>
               </>
             )}
           </form>
@@ -634,11 +794,34 @@ export function DoctorDashboard() {
             <h3 className="text-sm font-bold text-slate-900">Issued Prescriptions</h3>
             {prescriptions.map((rx) => (
               <div key={rx.id} className="bg-white rounded-2xl border border-slate-200 p-4 text-xs">
-                <div className="flex justify-between font-bold text-slate-900">
+                <div className="flex justify-between gap-3 font-bold text-slate-900">
                   <span>
                     {rx.patient.fullName} — Revision v{rx.version}
                   </span>
-                  <StatusBadge status={rx.isLatest ? 'ACTIVE' : 'HISTORICAL'} />
+                  <div className="flex items-center gap-2">
+                    <StatusBadge
+                      status={rx.status === 'ISSUED' && rx.isLatest ? 'ACTIVE' : rx.status}
+                    />
+                    {rx.status === 'DRAFT' && (
+                      <button
+                        type="button"
+                        onClick={() => startEditingPrescription(rx)}
+                        className="px-2 py-1 rounded-lg bg-teal-50 text-teal-700"
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {rx.status !== 'ARCHIVED' && (
+                      <button
+                        type="button"
+                        onClick={() => setPrescriptionToDelete(rx)}
+                        className="p-1 rounded-lg text-rose-600 hover:bg-rose-50"
+                        aria-label={`Delete prescription for ${rx.patient.fullName}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <p className="text-slate-600 mt-1">
                   {rx.items
@@ -651,10 +834,26 @@ export function DoctorDashboard() {
         </div>
       )}
 
-      {tab === 'records' && <MedicalRecordsPanel canUpload={false} />}
+      {tab === 'records' && (
+        <div className="space-y-5">
+          <FeatureImage
+            src={ASSETS.doctorRecords}
+            alt="Doctor shared medical records"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <MedicalRecordsPanel canUpload={false} />
+        </div>
+      )}
 
       {tab === 'donors' && (
         <div className="space-y-6">
+          <FeatureImage
+            src={ASSETS.doctorDonors}
+            alt="Doctor urgent donor requests"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
           <OrganPledgeDiscoveryPanel />
           <form
             onSubmit={handleCreateUrgentDonorRequest}
@@ -758,6 +957,17 @@ export function DoctorDashboard() {
                     <div className="flex gap-2">
                       <StatusBadge status={reqItem.urgency} />
                       <StatusBadge status={reqItem.status} />
+                      {['PENDING', 'NOTIFYING', 'RESPONDED', 'ACCEPTED'].includes(
+                        reqItem.status
+                      ) && (
+                        <button
+                          type="button"
+                          onClick={() => setDonorRequestToCancel(reqItem.id)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-semibold"
+                        >
+                          Cancel request
+                        </button>
+                      )}
                     </div>
                   </div>
                   <div className="space-y-2">
@@ -810,8 +1020,75 @@ export function DoctorDashboard() {
         </div>
       )}
 
-      {tab === 'messages' && <MessagingPanel />}
-      {tab === 'profile' && <ProfileSettingsPanel />}
+      {tab === 'messages' && (
+        <div className="space-y-5">
+          <FeatureImage
+            src={ASSETS.doctorMessages}
+            alt="Doctor secure care messages"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <MessagingPanel />
+        </div>
+      )}
+      {tab === 'profile' && (
+        <div className="space-y-5">
+          <FeatureImage
+            src={ASSETS.doctorProfile}
+            alt="Doctor professional profile"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <ProfileSettingsPanel />
+        </div>
+      )}
+      <AppointmentDetailsDialog
+        appointment={selectedAppointment}
+        onClose={() => setSelectedAppointment(null)}
+      />
+      <ConfirmDialog
+        open={Boolean(donorRequestToCancel)}
+        title="Cancel donor request?"
+        description="Pending donor responses will be withdrawn and the request marked cancelled."
+        confirmLabel="Cancel request"
+        danger
+        onConfirm={() => {
+          if (donorRequestToCancel) {
+            void handleDonorRequestStatus(donorRequestToCancel, 'CANCELLED');
+          }
+        }}
+        onCancel={() => setDonorRequestToCancel(null)}
+      />
+      <ConfirmDialog
+        open={Boolean(slotToDelete)}
+        title="Delete appointment slot?"
+        description="This available slot will be permanently removed."
+        confirmLabel="Delete slot"
+        danger
+        onConfirm={() => {
+          if (slotToDelete) void handleDeleteSlot(slotToDelete);
+        }}
+        onCancel={() => setSlotToDelete(null)}
+      />
+      <ConfirmDialog
+        open={Boolean(prescriptionToDelete)}
+        title={
+          prescriptionToDelete?.status === 'DRAFT'
+            ? 'Delete draft prescription?'
+            : 'Archive prescription?'
+        }
+        description={
+          prescriptionToDelete?.status === 'DRAFT'
+            ? 'This draft will be permanently deleted.'
+            : 'The issued prescription will be archived and preserved for clinical history.'
+        }
+        confirmLabel={
+          prescriptionToDelete?.status === 'DRAFT' ? 'Delete draft' : 'Archive prescription'
+        }
+        danger
+        onConfirm={() => void handleDeletePrescription()}
+        onCancel={() => setPrescriptionToDelete(null)}
+      />
     </DashboardLayout>
   );
 }

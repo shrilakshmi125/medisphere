@@ -130,9 +130,7 @@ export function FeatureImage({
         loading="lazy"
         decoding="async"
         className={`block w-full h-auto object-cover transition-opacity duration-300 ease-in-out ${className}`}
-        onError={() => {
-          if (fallbackSrc) setErrored(true);
-        }}
+        onError={() => setErrored(true)}
       />
       {errored && (
         <div className="absolute inset-0 flex items-center justify-center bg-slate-200 text-slate-500 text-xs font-medium">

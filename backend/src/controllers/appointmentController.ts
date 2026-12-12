@@ -203,16 +203,23 @@ export async function listAppointments(req: Request, res: Response): Promise<voi
           fullName: true,
           email: true,
           phone: true,
-          patientProfile: { select: { bloodGroup: true, age: true, allergies: true } }
+          patientProfile: {
+            select: { bloodGroup: true, age: true, gender: true, allergies: true, medicalNotes: true }
+          }
         }
       },
       doctor: {
         select: {
           id: true,
           fullName: true,
+          email: true,
+          phone: true,
           doctorProfile: {
             select: {
               specialization: true,
+              qualifications: true,
+              experienceYears: true,
+              registrationNumber: true,
               hospitalName: true,
               clinicAddress: true,
               consultationFee: true,
@@ -222,14 +229,99 @@ export async function listAppointments(req: Request, res: Response): Promise<voi
         }
       },
       prescriptions: {
-        where: { isLatest: true },
+        where: { isLatest: true, status: { not: 'DRAFT' } },
         include: { items: true }
       }
     },
     orderBy: { slot: { startTime: 'asc' } }
   });
 
-  res.json({ appointments });
+  const visibleAppointments =
+    actor.role === UserRole.CARETAKER
+      ? appointments.map((appointment) => ({
+          ...appointment,
+          patient: {
+            ...appointment.patient,
+            patientProfile: null
+          }
+        }))
+      : appointments;
+
+  res.json({ appointments: visibleAppointments });
+}
+
+export async function getAppointmentDetails(req: Request, res: Response): Promise<void> {
+  const actor = req.user!;
+  const appointmentId = String(req.params.id);
+
+  const appointment = await prisma.appointment.findUnique({
+    where: { id: appointmentId },
+    include: {
+      slot: true,
+      patient: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          phone: true,
+          patientProfile: {
+            select: { bloodGroup: true, age: true, gender: true, allergies: true, medicalNotes: true }
+          }
+        }
+      },
+      doctor: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          phone: true,
+          doctorProfile: {
+            select: {
+              specialization: true,
+              qualifications: true,
+              experienceYears: true,
+              registrationNumber: true,
+              hospitalName: true,
+              clinicAddress: true,
+              consultationFee: true,
+              isVerified: true
+            }
+          }
+        }
+      },
+      prescriptions: {
+        where: { isLatest: true, status: { not: 'DRAFT' } },
+        include: { items: true }
+      }
+    }
+  });
+
+  if (!appointment) {
+    throw new AppError('Appointment not found', 404);
+  }
+
+  if (actor.role === UserRole.PATIENT && appointment.patientId !== actor.id) {
+    throw new AppError('Not authorised to view this appointment', 403);
+  } else if (actor.role === UserRole.DOCTOR && appointment.doctorId !== actor.id) {
+    throw new AppError('Not authorised to view this appointment', 403);
+  } else if (actor.role === UserRole.CARETAKER) {
+    await assertCaretakerPermission(actor.id, appointment.patientId, 'viewAppointments');
+  } else if (actor.role === UserRole.DONOR) {
+    throw new AppError('Donors do not manage clinical appointments', 403);
+  }
+
+  const visibleAppointment =
+    actor.role === UserRole.CARETAKER
+      ? {
+          ...appointment,
+          patient: {
+            ...appointment.patient,
+            patientProfile: null
+          }
+        }
+      : appointment;
+
+  res.json({ appointment: visibleAppointment });
 }
 
 export async function updateAppointmentStatus(req: Request, res: Response): Promise<void> {

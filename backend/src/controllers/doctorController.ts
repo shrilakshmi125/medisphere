@@ -1,8 +1,9 @@
 import { Request, Response } from 'express';
-import { SlotStatus } from '@prisma/client';
+import { SlotStatus, VerificationStatus } from '@prisma/client';
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { logAudit } from '../utils/audit.js';
+import { parseKolkataDateAndTime, parseKolkataDateStart } from '../utils/timezone.js';
 
 export async function listDoctors(req: Request, res: Response): Promise<void> {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
@@ -136,19 +137,16 @@ export async function publishSlots(req: Request, res: Response): Promise<void> {
   const doctorId = req.user!.id;
   const { date, startTime, endTime, durationMins } = req.body;
 
-  const [startH, startM] = String(startTime).split(':').map(Number);
-  const [endH, endM] = String(endTime).split(':').map(Number);
-
-  const dateBase = new Date(`${date}T00:00:00`);
-  if (Number.isNaN(dateBase.getTime())) {
-    throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
+  let dateBase: Date;
+  let windowStart: Date;
+  let windowEnd: Date;
+  try {
+    dateBase = parseKolkataDateStart(String(date));
+    windowStart = parseKolkataDateAndTime(String(date), String(startTime));
+    windowEnd = parseKolkataDateAndTime(String(date), String(endTime));
+  } catch {
+    throw new AppError('Invalid date or time format. Use YYYY-MM-DD and HH:MM', 400);
   }
-
-  const windowStart = new Date(dateBase);
-  windowStart.setHours(startH, startM, 0, 0);
-
-  const windowEnd = new Date(dateBase);
-  windowEnd.setHours(endH, endM, 0, 0);
 
   if (windowEnd <= windowStart) {
     throw new AppError('End time must be after start time', 400);
@@ -275,5 +273,84 @@ export async function getMyPatients(req: Request, res: Response): Promise<void> 
       profile: r.patient.patientProfile,
       caretakers: r.patient.patientCaretakers
     }))
+  });
+}
+
+export async function getMyVerification(req: Request, res: Response): Promise<void> {
+  const doctor = await prisma.doctorProfile.findUnique({
+    where: { userId: req.user!.id },
+    include: { verification: true }
+  });
+  if (!doctor) {
+    throw new AppError('Doctor profile not found', 404);
+  }
+  const effectiveVerified =
+    doctor.isVerified || doctor.verification?.status === VerificationStatus.VERIFIED;
+  res.json({
+    isVerified: effectiveVerified,
+    registrationNumber: doctor.registrationNumber,
+    registrationCouncil: doctor.registrationCouncil,
+    verification: doctor.verification
+  });
+}
+
+export async function submitVerification(req: Request, res: Response): Promise<void> {
+  const doctorId = req.user!.id;
+  const { registrationNumber, issuingAuthority, documentUrl, notes } = req.body;
+
+  const doctor = await prisma.doctorProfile.findUnique({
+    where: { userId: doctorId },
+    include: { verification: true }
+  });
+  if (!doctor) {
+    throw new AppError('Doctor profile not found', 404);
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.doctorProfile.update({
+      where: { id: doctor.id },
+      data: {
+        registrationNumber,
+        registrationCouncil: issuingAuthority
+      }
+    });
+
+    const verification = await tx.doctorVerification.upsert({
+      where: { doctorProfileId: doctor.id },
+      create: {
+        doctorProfileId: doctor.id,
+        registrationNumber,
+        issuingAuthority,
+        documentUrl: documentUrl ?? null,
+        notes: notes ?? null,
+        status: doctor.isVerified ? VerificationStatus.VERIFIED : VerificationStatus.PENDING
+      },
+      update: {
+        registrationNumber,
+        issuingAuthority,
+        documentUrl: documentUrl ?? null,
+        notes: notes ?? null,
+        status: doctor.isVerified ? VerificationStatus.VERIFIED : VerificationStatus.PENDING
+      }
+    });
+
+    return verification;
+  });
+
+  await logAudit({
+    actorId: doctorId,
+    action: 'DOCTOR_VERIFICATION_SUBMITTED',
+    resourceType: 'DoctorVerification',
+    resourceId: result.id,
+    metadata: { registrationNumber, issuingAuthority },
+    ipAddress: req.ip
+  });
+
+  res.json({
+    verification: result,
+    isVerified: doctor.isVerified || result.status === VerificationStatus.VERIFIED,
+    message: doctor.isVerified
+      ? 'Credentials updated.'
+      : 'Verification details submitted and currently pending official credential review.'
   });
 }

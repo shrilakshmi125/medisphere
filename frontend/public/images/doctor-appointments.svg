@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" role="img" aria-labelledby="title desc">
+  <title id="title">Doctor appointment schedule</title><desc id="desc">A clinician reviewing an appointment timeline and patient consultation details.</desc>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#eef2ff"/><stop offset="1" stop-color="#ccfbf1"/></linearGradient></defs>
+  <rect width="1000" height="600" rx="48" fill="url(#bg)"/>
+  <rect x="90" y="90" width="520" height="420" rx="36" fill="#fff" stroke="#c7d2fe" stroke-width="3"/>
+  <rect x="130" y="130" width="440" height="70" rx="18" fill="#0f2744"/>
+  <circle cx="178" cy="165" r="18" fill="#6366f1"/><path d="M170 165h16M178 157v16" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+  <rect x="225" y="150" width="250" height="14" rx="7" fill="#cbd5e1"/><rect x="225" y="176" width="170" height="10" rx="5" fill="#94a3b8"/>
+  <g fill="#eef2ff" stroke="#c7d2fe" stroke-width="2"><rect x="130" y="245" width="440" height="70" rx="18"/><rect x="130" y="335" width="440" height="70" rx="18"/><rect x="130" y="425" width="440" height="70" rx="18"/></g>
+  <g fill="#6366f1"><circle cx="170" cy="280" r="11"/><circle cx="170" cy="370" r="11"/><circle cx="170" cy="460" r="11"/></g>
+  <g fill="#334155"><rect x="205" y="268" width="220" height="12" rx="6"/><rect x="205" y="358" width="180" height="12" rx="6"/><rect x="205" y="448" width="250" height="12" rx="6"/></g>
+  <g transform="translate(665 135)"><circle cx="130" cy="100" r="72" fill="#f8fafc"/><path d="M80 178c10-63 37-91 50-91s40 28 50 91" fill="#fff" stroke="#0f2744" stroke-width="12"/><path d="M88 93c12-50 30-68 42-68s30 18 42 68" fill="none" stroke="#6366f1" stroke-width="10" stroke-linecap="round"/><circle cx="130" cy="88" r="12" fill="#6366f1"/></g>
+</svg>

@@ -68,6 +68,7 @@ medisphere/
 Copy `.env.example` to `backend/.env` (and configure `frontend/.env` if overriding `VITE_API_URL`):
 - Set `DATABASE_URL` to your PostgreSQL connection string.
 - Set strong random secrets for `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`.
+- For local college demonstrations only, set `DEMO_DOCTOR_PLEDGE_ACCESS=true` in `backend/.env` to allow authenticated Doctor-role accounts to view consented organ pledges. It is disabled by default and never bypasses production verification.
 
 ### 3. Install & Prepare Database
 ```bash
@@ -76,15 +77,14 @@ npm install
 # Optional: if you don't have PostgreSQL installed locally, start the bundled dev Postgres in terminal 1:
 npm run dev:db
 
-# Generate Prisma Client & apply schema migrations (in terminal 2):
-cd backend
-npx prisma generate
-npx prisma migrate dev --name init
+# Generate Prisma Client and apply the existing migrations (from the repository root):
+npm run prisma:generate
+npm exec --workspace=backend -- prisma migrate deploy
 ```
 
 ### 4. Run Application
 ```bash
-# From repository root (starts Express API on :5000 and Vite React app on :5173)
+# From repository root (starts PostgreSQL if needed, Express API on :5000, and Vite on :5173)
 npm run dev
 ```
 

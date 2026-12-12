@@ -44,9 +44,28 @@ async function main() {
     return;
   }
 
-  // Clean stale postmaster.pid if a previous dev session exited abruptly
+  // Only remove a postmaster.pid whose recorded process is confirmed absent.
   const pidFile = path.join(dataDir, 'postmaster.pid');
-  await fs.unlink(pidFile).catch(() => undefined);
+  try {
+    const pidContents = await fs.readFile(pidFile, 'utf8');
+    const pid = Number(pidContents.split(/\r?\n/, 1)[0]);
+    if (!Number.isSafeInteger(pid) || pid <= 0) {
+      throw new Error('Refusing to remove an invalid PostgreSQL postmaster.pid file.');
+    }
+
+    try {
+      process.kill(pid, 0);
+      throw new Error(
+        `PostgreSQL process ${pid} still exists; refusing to remove its postmaster.pid file.`
+      );
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+      await fs.unlink(pidFile);
+      console.warn(`[dev-db] Removed stale postmaster.pid for stopped process ${pid}.`);
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
 
   const pg = new EmbeddedPostgres({
     databaseDir: dataDir,

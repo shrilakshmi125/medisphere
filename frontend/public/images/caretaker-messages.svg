@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" role="img" aria-labelledby="title desc">
+  <title id="title">Caretaker secure messages</title><desc id="desc">A caregiver communicating with doctors and family about patient care.</desc>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#faf5ff"/><stop offset="1" stop-color="#fdf2f8"/></linearGradient></defs>
+  <rect width="1000" height="600" rx="48" fill="url(#bg)"/>
+  <rect x="130" y="90" width="500" height="420" rx="36" fill="#fff" stroke="#d8b4fe" stroke-width="3"/>
+  <rect x="170" y="130" width="420" height="70" rx="18" fill="#7c3aed"/><circle cx="215" cy="165" r="18" fill="#fff"/>
+  <g fill="#faf5ff"><rect x="190" y="235" width="280" height="62" rx="18"/><rect x="340" y="320" width="250" height="62" rx="18"/><rect x="190" y="405" width="310" height="62" rx="18"/></g>
+  <g fill="#a855f7"><rect x="215" y="256" width="210" height="12" rx="6"/><rect x="375" y="341" width="175" height="12" rx="6"/><rect x="215" y="426" width="230" height="12" rx="6"/></g>
+  <g transform="translate(700 155)"><circle cx="95" cy="75" r="65" fill="#f3e8ff"/><path d="M46 210c8-78 27-105 49-105s41 27 49 105" fill="#fff" stroke="#7c3aed" stroke-width="12"/><path d="M58 90c22-24 52-24 74 0" fill="none" stroke="#a855f7" stroke-width="10" stroke-linecap="round"/></g>
+</svg>

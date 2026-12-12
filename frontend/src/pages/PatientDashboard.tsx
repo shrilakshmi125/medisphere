@@ -27,6 +27,7 @@ import {
 } from 'recharts';
 import { api, getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useSocket } from '../context/SocketContext';
 import { useToast } from '../context/ToastContext';
 import { DashboardLayout, NavTab } from '../components/layout/DashboardLayout';
 import { ConfirmDialog, EmptyState, FeatureImage, StatusBadge } from '../components/ui/Common';
@@ -35,9 +36,11 @@ import { MedicalRecordsPanel } from '../components/shared/MedicalRecordsPanel';
 import { MedicationPanel } from '../components/shared/MedicationPanel';
 import { PrescriptionConsentPanel } from '../components/shared/PrescriptionConsentPanel';
 import { OrganPledgeDiscoveryPanel } from '../components/shared/OrganPledgeDiscoveryPanel';
+import { AppointmentDetailsDialog } from '../components/shared/AppointmentDetailsDialog';
 import { MessagingPanel } from '../components/shared/MessagingPanel';
 import { ProfileSettingsPanel } from '../components/shared/ProfileSettingsPanel';
 import { BloodGroup, BLOOD_GROUP_LABELS, CaretakerPermissionSet } from '../types';
+import { ASSETS } from '../assets';
 
 const PERMISSION_LABELS: Array<{ key: keyof CaretakerPermissionSet; label: string }> = [
   { key: 'viewAppointments', label: 'View appointments' },
@@ -53,6 +56,7 @@ const PERMISSION_LABELS: Array<{ key: keyof CaretakerPermissionSet; label: strin
 
 export function PatientDashboard() {
   const { user } = useAuth();
+  const { socket } = useSocket();
   const { toast } = useToast();
   const [tab, setTab] = useState('overview');
 
@@ -91,6 +95,8 @@ export function PatientDashboard() {
     doctor: {
       id: string;
       fullName: string;
+      email?: string | null;
+      phone?: string | null;
       doctorProfile?: { specialization: string; hospitalName: string; isVerified: boolean } | null;
     };
   }>>([]);
@@ -148,6 +154,8 @@ export function PatientDashboard() {
     responses: Array<{
       id: string;
       status: string;
+      consentToShareContact: boolean;
+      message?: string | null;
       donor: { id: string; fullName: string; phone: string | null; email: string | null };
     }>;
   }>>([]);
@@ -178,6 +186,12 @@ export function PatientDashboard() {
   const [sosConfirmOpen, setSosConfirmOpen] = useState(false);
   const [sosNote, setSosNote] = useState('');
   const [sosResult, setSosResult] = useState<string | null>(null);
+  const [selectedAppointment, setSelectedAppointment] = useState<
+    (typeof appointments)[number] | null
+  >(null);
+  const [appointmentToCancel, setAppointmentToCancel] = useState<string | null>(null);
+  const [donorRequestToCancel, setDonorRequestToCancel] = useState<string | null>(null);
+  const [caretakerLinkToRevoke, setCaretakerLinkToRevoke] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
@@ -206,6 +220,19 @@ export function PatientDashboard() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const refreshDonorRequests = (notification: { entityType?: string }) => {
+      if (notification.entityType === 'DonorRequest') {
+        void loadAll();
+      }
+    };
+    socket.on('notification:new', refreshDonorRequests);
+    return () => {
+      socket.off('notification:new', refreshDonorRequests);
+    };
+  }, [loadAll, socket]);
 
   const handleFilterDoctors = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,6 +265,8 @@ export function PatientDashboard() {
     try {
       await api.patch(`/appointments/${id}`, { action: 'CANCEL', reason: 'Cancelled by patient' });
       toast('Appointment cancelled and slot released', 'success');
+      setAppointmentToCancel(null);
+      setSelectedAppointment(null);
       await loadAll();
     } catch (err) {
       toast('Cancellation failed', 'error', getErrorMessage(err));
@@ -263,6 +292,7 @@ export function PatientDashboard() {
     try {
       await api.patch(`/caretakers/${id}/respond`, { action });
       toast(`Caretaker link ${action.toLowerCase()}ed`, 'success');
+      setCaretakerLinkToRevoke(null);
       await loadAll();
     } catch (err) {
       toast('Failed to update caretaker link', 'error', getErrorMessage(err));
@@ -337,6 +367,30 @@ export function PatientDashboard() {
       await loadAll();
     } catch (err) {
       toast('Organ need submission failed', 'error', getErrorMessage(err));
+    }
+  };
+
+  const handleCancelDonorRequest = async (requestId: string) => {
+    try {
+      await api.delete(`/donors/requests/${requestId}`);
+      setDonorRequestToCancel(null);
+      toast('Donor request cancelled', 'success');
+      await loadAll();
+    } catch (err) {
+      toast('Could not cancel donor request', 'error', getErrorMessage(err));
+    }
+  };
+
+  const handleMessageDonor = async (donorId: string, requestId: string) => {
+    try {
+      await api.post('/messaging/conversations', {
+        participantIds: [donorId],
+        donorRequestId: requestId,
+        title: 'Patient Donor Coordination'
+      });
+      setTab('messages');
+    } catch (err) {
+      toast('Cannot start donor conversation', 'error', getErrorMessage(err));
     }
   };
 
@@ -416,15 +470,11 @@ export function PatientDashboard() {
           ? ` • Blood Group ${BLOOD_GROUP_LABELS[user.patientProfile.bloodGroup]}`
           : ''
       }`}
+      heroImage={ASSETS.dashboardPatient}
+      heroImageAlt="Patient reviewing connected healthcare information"
     >
       {tab === 'overview' && (
         <div className="space-y-6">
-          <FeatureImage
-            src="/images/dashboard-patient.svg"
-            alt="Patient Health Dashboard Overview"
-            containerClassName="max-h-64 mb-6"
-            className="max-h-64 object-contain py-4"
-          />
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <p className="text-xs font-medium text-slate-500">Upcoming Appointments</p>
@@ -521,7 +571,7 @@ export function PatientDashboard() {
       {tab === 'doctors' && (
         <div className="space-y-6">
           <FeatureImage
-            src="/images/find-doctors.svg"
+            src={ASSETS.patientDoctors}
             alt="Find Professional Doctors & Specialists"
             containerClassName="max-h-56 mb-4"
             className="max-h-56 object-contain py-3"
@@ -629,7 +679,7 @@ export function PatientDashboard() {
       {tab === 'appointments' && (
         <div className="space-y-4">
           <FeatureImage
-            src="/images/appointments.svg"
+            src={ASSETS.patientAppointments}
             alt="Hospital Consultations & Appointments"
             containerClassName="max-h-52 mb-4"
             className="max-h-52 object-contain py-3"
@@ -644,6 +694,12 @@ export function PatientDashboard() {
             appointments.map((a) => (
               <div
                 key={a.id}
+                onClick={() => setSelectedAppointment(a)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') setSelectedAppointment(a);
+                }}
                 className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4"
               >
                 <div>
@@ -665,7 +721,10 @@ export function PatientDashboard() {
                 {(a.status === 'PENDING' || a.status === 'CONFIRMED') && (
                   <button
                     type="button"
-                    onClick={() => void handleCancelAppointment(a.id)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setAppointmentToCancel(a.id);
+                    }}
                     className="px-3.5 py-2 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold"
                   >
                     Cancel Appointment
@@ -677,11 +736,37 @@ export function PatientDashboard() {
         </div>
       )}
 
-      {tab === 'medications' && <MedicationPanel />}
-      {tab === 'records' && <MedicalRecordsPanel shareableUsers={shareableUsers} />}
+      {tab === 'medications' && (
+        <div className="space-y-5">
+          <FeatureImage
+            src={ASSETS.patientMedicines}
+            alt="Patient medicine schedule and reminders"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <MedicationPanel />
+        </div>
+      )}
+      {tab === 'records' && (
+        <div className="space-y-5">
+          <FeatureImage
+            src={ASSETS.patientRecords}
+            alt="Patient medical records and document sharing"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <MedicalRecordsPanel shareableUsers={shareableUsers} />
+        </div>
+      )}
 
       {tab === 'prescriptions' && (
         <div className="space-y-4">
+          <FeatureImage
+            src={ASSETS.patientPrescriptions}
+            alt="Patient prescriptions and medication instructions"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
           <PrescriptionConsentPanel />
           {prescriptions.length === 0 ? (
             <EmptyState
@@ -728,7 +813,7 @@ export function PatientDashboard() {
       {tab === 'caretakers' && (
         <div className="space-y-6">
           <FeatureImage
-            src="/images/caretakers.svg"
+            src={ASSETS.patientCaretakers}
             alt="Caregiver & Family Assistance"
             containerClassName="max-h-56 mb-4"
             className="max-h-56 object-contain py-3"
@@ -802,7 +887,7 @@ export function PatientDashboard() {
                     {link.status === 'ACTIVE' && (
                       <button
                         type="button"
-                        onClick={() => void handleCaretakerAction(link.id, 'REVOKE')}
+                        onClick={() => setCaretakerLinkToRevoke(link.id)}
                         className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold"
                       >
                         Revoke Access Immediately
@@ -838,6 +923,12 @@ export function PatientDashboard() {
 
       {tab === 'donors' && (
         <div className="space-y-6">
+          <FeatureImage
+            src={ASSETS.patientDonors}
+            alt="Patient donor support and blood assistance"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
           <OrganPledgeDiscoveryPanel />
           <div className="grid lg:grid-cols-2 gap-6">
             <form
@@ -1030,15 +1121,32 @@ export function PatientDashboard() {
                       <StatusBadge status={r.status} />
                     </div>
                   </div>
+                  {!['CANCELLED', 'FULFILLED', 'EXPIRED'].includes(r.status) && (
+                    <button
+                      type="button"
+                      onClick={() => setDonorRequestToCancel(r.id)}
+                      className="text-xs font-semibold text-rose-700 hover:text-rose-800"
+                    >
+                      Cancel request
+                    </button>
+                  )}
                   {r.responses.map((resp) => (
-                    <div key={resp.id} className="text-xs p-2.5 rounded-xl bg-slate-50 flex justify-between">
+                    <div key={resp.id} className="text-xs p-2.5 rounded-xl bg-slate-50 flex flex-wrap items-center justify-between gap-2">
                       <span>
                         <strong>{resp.donor.fullName}</strong> — {resp.status}
                         {resp.donor.phone ? ` • Tel: ${resp.donor.phone}` : ''}
+                        {resp.donor.email ? ` • ${resp.donor.email}` : ''}
+                        {resp.message && <span className="block text-slate-600 mt-1">{resp.message}</span>}
                       </span>
-                      <span className="text-slate-500">
-                        {resp.donor.phone ? 'Contact consented' : 'Use in-app messaging'}
-                      </span>
+                      {resp.consentToShareContact && resp.donor.id && (
+                        <button
+                          type="button"
+                          onClick={() => void handleMessageDonor(resp.donor.id, r.id)}
+                          className="px-3 py-1 rounded-lg bg-[#0f2744] text-white font-semibold"
+                        >
+                          Message Donor
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1049,16 +1157,46 @@ export function PatientDashboard() {
       )}
 
       {tab === 'facilities' && (
-        <FacilityDiscoveryPanel
-          initialLatitude={user?.patientProfile?.location?.latitude}
-          initialLongitude={user?.patientProfile?.location?.longitude}
-          initialLabel={user?.patientProfile?.location?.address}
-        />
+        <div className="space-y-5">
+          <div className="grid md:grid-cols-2 gap-4">
+            <FeatureImage
+              src={ASSETS.patientHospitalDiscovery}
+              alt="Hospital discovery"
+              className="max-h-52 object-contain py-3"
+            />
+            <FeatureImage
+              src={ASSETS.patientPharmacyDiscovery}
+              alt="Pharmacy discovery"
+              className="max-h-52 object-contain py-3"
+            />
+          </div>
+          <FacilityDiscoveryPanel
+            initialLatitude={user?.patientProfile?.location?.latitude}
+            initialLongitude={user?.patientProfile?.location?.longitude}
+            initialLabel={user?.patientProfile?.location?.address}
+          />
+        </div>
       )}
-      {tab === 'messages' && <MessagingPanel />}
+      {tab === 'messages' && (
+        <div className="space-y-5">
+          <FeatureImage
+            src={ASSETS.patientMessages}
+            alt="Patient secure care messages"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <MessagingPanel />
+        </div>
+      )}
 
       {tab === 'emergency' && (
         <div className="space-y-6">
+          <FeatureImage
+            src={ASSETS.patientEmergency}
+            alt="Emergency SOS support"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
           <div className="rounded-2xl bg-rose-50 border-2 border-rose-300 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-extrabold text-rose-950 flex items-center gap-2">
@@ -1180,7 +1318,56 @@ export function PatientDashboard() {
         </div>
       )}
 
-      {tab === 'profile' && <ProfileSettingsPanel />}
+      {tab === 'profile' && (
+        <div className="space-y-5">
+          <FeatureImage
+            src={ASSETS.patientProfile}
+            alt="Patient profile and account security"
+            containerClassName="max-h-52"
+            className="max-h-52 object-contain py-3"
+          />
+          <ProfileSettingsPanel />
+        </div>
+      )}
+      <AppointmentDetailsDialog
+        appointment={selectedAppointment}
+        onClose={() => setSelectedAppointment(null)}
+      />
+      <ConfirmDialog
+        open={Boolean(caretakerLinkToRevoke)}
+        title="Revoke caretaker access?"
+        description="This immediately removes the caretaker's active access to your patient records and care workflows."
+        confirmLabel="Revoke access"
+        danger
+        onConfirm={() => {
+          if (caretakerLinkToRevoke) {
+            void handleCaretakerAction(caretakerLinkToRevoke, 'REVOKE');
+          }
+        }}
+        onCancel={() => setCaretakerLinkToRevoke(null)}
+      />
+      <ConfirmDialog
+        open={Boolean(appointmentToCancel)}
+        title="Cancel appointment?"
+        description="The appointment will be cancelled and its slot will become available again."
+        confirmLabel="Cancel appointment"
+        danger
+        onConfirm={() => {
+          if (appointmentToCancel) void handleCancelAppointment(appointmentToCancel);
+        }}
+        onCancel={() => setAppointmentToCancel(null)}
+      />
+      <ConfirmDialog
+        open={Boolean(donorRequestToCancel)}
+        title="Cancel donor request?"
+        description="Pending donor notifications will be closed and the request will be marked cancelled."
+        confirmLabel="Cancel request"
+        danger
+        onConfirm={() => {
+          if (donorRequestToCancel) void handleCancelDonorRequest(donorRequestToCancel);
+        }}
+        onCancel={() => setDonorRequestToCancel(null)}
+      />
     </DashboardLayout>
   );
 }

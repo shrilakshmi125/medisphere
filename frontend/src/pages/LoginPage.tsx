@@ -4,8 +4,9 @@ import { ArrowRight, Lock, Mail } from 'lucide-react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { BrandLogo } from '../components/ui/Common';
+import { BrandLogo, FeatureImage } from '../components/ui/Common';
 import { AuthUser } from '../types';
+import { ASSETS } from '../assets';
 
 export function LoginPage() {
   const [email, setEmail] = useState('');
@@ -43,6 +44,12 @@ export function LoginPage() {
   return (
     <div className="min-h-screen navy-gradient flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl p-8 border border-slate-200">
+        <FeatureImage
+          src={ASSETS.login}
+          alt="Secure healthcare sign in"
+          containerClassName="mb-6"
+          className="max-h-40 object-contain py-2"
+        />
         <div className="flex justify-between items-center mb-6">
           <Link to="/">
             <BrandLogo />

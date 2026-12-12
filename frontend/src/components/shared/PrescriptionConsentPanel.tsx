@@ -22,6 +22,7 @@ export function PrescriptionConsentPanel({ patientId }: { patientId?: string }) 
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(false);
   const isPatient = user?.role === 'PATIENT';
+  const isDoctor = user?.role === 'DOCTOR';
 
   const loadRequests = useCallback(async () => {
     try {
@@ -86,7 +87,7 @@ export function PrescriptionConsentPanel({ patientId }: { patientId?: string }) 
         </p>
       </div>
 
-      {!isPatient && patientId && (
+      {isDoctor && patientId && (
         <form onSubmit={submitRequest} className="flex flex-col sm:flex-row gap-2">
           <input
             required

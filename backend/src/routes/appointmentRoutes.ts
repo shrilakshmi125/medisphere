@@ -11,6 +11,7 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/', asyncHandler(appointments.listAppointments));
+router.get('/:id', asyncHandler(appointments.getAppointmentDetails));
 router.post(
   '/',
   authorizeRoles(UserRole.PATIENT, UserRole.CARETAKER),

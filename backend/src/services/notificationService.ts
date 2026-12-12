@@ -13,12 +13,30 @@ export interface CreateNotificationInput {
 
 export async function createNotification(input: CreateNotificationInput) {
   if (input.dedupeKey) {
-    const existing = await prisma.notification.findUnique({
+    const created = await prisma.notification.createMany({
+      data: {
+        userId: input.userId,
+        type: input.type,
+        title: input.title,
+        body: input.body,
+        entityType: input.entityType ?? null,
+        entityId: input.entityId ?? null,
+        dedupeKey: input.dedupeKey
+      },
+      skipDuplicates: true
+    });
+    const notification = await prisma.notification.findUniqueOrThrow({
       where: { dedupeKey: input.dedupeKey }
     });
-    if (existing) {
-      return existing;
+    if (created.count === 0) {
+      return notification;
     }
+
+    const io = getIO();
+    if (io) {
+      io.to(`user:${input.userId}`).emit('notification:new', notification);
+    }
+    return notification;
   }
 
   const notification = await prisma.notification.create({
@@ -29,7 +47,7 @@ export async function createNotification(input: CreateNotificationInput) {
       body: input.body,
       entityType: input.entityType ?? null,
       entityId: input.entityId ?? null,
-      dedupeKey: input.dedupeKey ?? null
+      dedupeKey: null
     }
   });
 
@@ -37,7 +55,6 @@ export async function createNotification(input: CreateNotificationInput) {
   if (io) {
     io.to(`user:${input.userId}`).emit('notification:new', notification);
   }
-
   return notification;
 }
 

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" role="img" aria-labelledby="title desc">
+  <title id="title">Doctor secure messages</title><desc id="desc">A doctor communicating securely with a patient and care team.</desc>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#eef2ff"/><stop offset="1" stop-color="#dbeafe"/></linearGradient></defs>
+  <rect width="1000" height="600" rx="48" fill="url(#bg)"/>
+  <rect x="120" y="90" width="520" height="420" rx="36" fill="#fff" stroke="#c7d2fe" stroke-width="3"/>
+  <rect x="160" y="130" width="440" height="70" rx="18" fill="#0f2744"/><circle cx="205" cy="165" r="18" fill="#6366f1"/>
+  <g fill="#eef2ff"><rect x="180" y="235" width="300" height="62" rx="18"/><rect x="330" y="320" width="270" height="62" rx="18"/><rect x="180" y="405" width="330" height="62" rx="18"/></g>
+  <g fill="#6366f1"><rect x="205" y="256" width="220" height="12" rx="6"/><rect x="365" y="341" width="190" height="12" rx="6"/><rect x="205" y="426" width="250" height="12" rx="6"/></g>
+  <g transform="translate(700 155)"><circle cx="95" cy="75" r="65" fill="#e0e7ff"/><path d="M46 210c8-78 27-105 49-105s41 27 49 105" fill="#fff" stroke="#0f2744" stroke-width="12"/><path d="M60 90c18-25 52-25 70 0" fill="none" stroke="#6366f1" stroke-width="10" stroke-linecap="round"/></g>
+</svg>

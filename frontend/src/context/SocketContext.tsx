@@ -1,12 +1,14 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { api, getAccessToken, SOCKET_BASE_URL } from '../api/client';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 import { NotificationItem } from '../types';
+import { playReminderTone } from '../utils/reminderAudio';
 
 export interface DueDosePopup {
   doseId: string;
+  reminderKey?: string;
   scheduleId: string;
   medicineName: string;
   dosage: string;
@@ -24,32 +26,13 @@ interface SocketContextValue {
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   reminderSoundEnabled: boolean;
+  reminderAudioUnavailable: boolean;
   setReminderSoundEnabled: (enabled: boolean) => void;
-  requestNotificationPermission: () => Promise<NotificationPermission>;
+  testReminderSound: () => Promise<boolean>;
+  requestNotificationPermission: () => Promise<NotificationPermission | 'unsupported'>;
 }
 
 const SocketContext = createContext<SocketContextValue | null>(null);
-
-function playAlertTone() {
-  if (localStorage.getItem('medisphere-reminder-sound') === 'off') return;
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    gain.gain.setValueAtTime(0.08, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.45);
-  } catch {
-    // Browser autoplay policy blocked audio until user interaction; ignore cleanly
-  }
-}
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
@@ -61,17 +44,55 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   const [reminderSoundEnabled, setReminderSoundEnabledState] = useState(
     () => localStorage.getItem('medisphere-reminder-sound') !== 'off'
   );
+  const reminderSoundEnabledRef = useRef(reminderSoundEnabled);
+  const [reminderAudioUnavailable, setReminderAudioUnavailable] = useState(false);
+  const announcedReminderKeys = useRef(new Set<string>());
 
   const setReminderSoundEnabled = useCallback((enabled: boolean) => {
     localStorage.setItem('medisphere-reminder-sound', enabled ? 'on' : 'off');
+    reminderSoundEnabledRef.current = enabled;
     setReminderSoundEnabledState(enabled);
+    if (!enabled) setReminderAudioUnavailable(false);
+  }, []);
+
+  const testReminderSound = useCallback(async () => {
+    const played = await playReminderTone(reminderSoundEnabledRef.current);
+    setReminderAudioUnavailable(reminderSoundEnabledRef.current && !played);
+    return played;
   }, []);
 
   const requestNotificationPermission =
-    useCallback(async (): Promise<NotificationPermission> => {
-      if (!('Notification' in window)) return 'denied';
-      return Notification.requestPermission();
+    useCallback(async (): Promise<NotificationPermission | 'unsupported'> => {
+      if (!('Notification' in window)) return 'unsupported';
+      try {
+        return await Notification.requestPermission();
+      } catch {
+        return 'default';
+      }
     }, []);
+
+  const announceDueDose = useCallback((payload: DueDosePopup) => {
+    const reminderKey = `${payload.doseId}:${payload.reminderKey ?? payload.scheduledFor}`;
+    setDueDose(payload);
+    if (announcedReminderKeys.current.has(reminderKey)) return;
+    announcedReminderKeys.current.add(reminderKey);
+    if (announcedReminderKeys.current.size > 100) {
+      const oldest = announcedReminderKeys.current.values().next().value;
+      if (oldest) announcedReminderKeys.current.delete(oldest);
+    }
+    if (reminderSoundEnabledRef.current) {
+      void playReminderTone(true).then((played) => setReminderAudioUnavailable(!played));
+    }
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification(`Medicine Due: ${payload.medicineName}`, {
+          body: `${payload.dosage}${payload.instructions ? ` — ${payload.instructions}` : ''}`
+        });
+      } catch {
+        // The in-app reminder remains available when the browser blocks notifications.
+      }
+    }
+  }, []);
 
   const refreshNotifications = useCallback(async () => {
     if (!user) return;
@@ -91,10 +112,25 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       setNotifications([]);
       setUnreadCount(0);
       setSocket(null);
+      announcedReminderKeys.current.clear();
+      setReminderAudioUnavailable(false);
       return;
     }
 
     void refreshNotifications();
+    const pollDueDoses = async () => {
+      try {
+        const { data } = await api.get<{ dueDoses: DueDosePopup[] }>('/medications/due');
+        if (data.dueDoses.length > 0) {
+          const nextDueDose = data.dueDoses[0];
+          announceDueDose(nextDueDose);
+        }
+      } catch {
+        // The persistent notification feed remains available if live polling fails.
+      }
+    };
+    void pollDueDoses();
+    const dueDosePoll = window.setInterval(() => void pollDueDoses(), 30_000);
 
     const token = getAccessToken();
     const client = io(SOCKET_BASE_URL, {
@@ -109,19 +145,13 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     });
 
     client.on('medication:due', (payload: DueDosePopup) => {
-      setDueDose(payload);
-      playAlertTone();
-      if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification(`Medicine Due: ${payload.medicineName}`, {
-          body: `${payload.dosage}${payload.instructions ? ` — ${payload.instructions}` : ''}`
-        });
-      }
+      announceDueDose(payload);
     });
 
     client.on(
       'emergency:sos',
       (payload: { patientName: string; message?: string | null; bloodGroup?: string | null }) => {
-        playAlertTone();
+        void playReminderTone(reminderSoundEnabledRef.current);
         toast(
           `EMERGENCY SOS: ${payload.patientName}`,
           'error',
@@ -132,6 +162,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
     setSocket(client);
     return () => {
+      window.clearInterval(dueDosePoll);
       client.disconnect();
       setSocket(null);
     };
@@ -161,7 +192,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         markNotificationRead,
         markAllNotificationsRead,
         reminderSoundEnabled,
+        reminderAudioUnavailable,
         setReminderSoundEnabled,
+        testReminderSound,
         requestNotificationPermission
       }}
     >

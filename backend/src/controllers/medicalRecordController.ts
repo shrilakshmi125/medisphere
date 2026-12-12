@@ -47,9 +47,14 @@ async function canAccessMedicalRecord(
     }
     if (role === UserRole.CARETAKER) {
       const relationship = await prisma.caretakerPatientRelationship.findUnique({
-        where: { patientId_caretakerId: { patientId: record.patientId, caretakerId: userId } }
+        where: { patientId_caretakerId: { patientId: record.patientId, caretakerId: userId } },
+        include: { permissions: true }
       });
-      return Boolean(relationship && relationship.status === RelationshipStatus.ACTIVE);
+      return Boolean(
+        relationship &&
+          relationship.status === RelationshipStatus.ACTIVE &&
+          relationship.permissions?.viewMedicalRecords
+      );
     }
   }
 
@@ -219,7 +224,8 @@ export async function listMedicalRecords(req: Request, res: Response): Promise<v
     const links = await prisma.caretakerPatientRelationship.findMany({
       where: {
         caretakerId: actor.id,
-        status: RelationshipStatus.ACTIVE
+        status: RelationshipStatus.ACTIVE,
+        permissions: { viewMedicalRecords: true }
       },
       select: { patientId: true }
     });
@@ -530,8 +536,20 @@ export async function deleteMedicalRecord(req: Request, res: Response): Promise<
   if (!record) {
     throw new AppError('Medical record not found', 404);
   }
-  if (record.patientId !== actor.id) {
-    throw new AppError('Only the patient owner can delete a medical record', 403);
+
+  let permitted = false;
+  if (actor.role === UserRole.PATIENT && record.patientId === actor.id) {
+    permitted = true;
+  } else if (actor.role === UserRole.CARETAKER) {
+    await assertCaretakerPermission(actor.id, record.patientId, 'viewMedicalRecords');
+    const hasAccess = await canAccessMedicalRecord(actor.id, actor.role, record);
+    if (hasAccess || record.uploadedById === actor.id) {
+      permitted = true;
+    }
+  }
+
+  if (!permitted) {
+    throw new AppError('Not authorised to delete this medical record', 403);
   }
 
   await deleteStoredFile({
@@ -546,8 +564,20 @@ export async function deleteMedicalRecord(req: Request, res: Response): Promise<
     action: 'MEDICAL_RECORD_DELETED',
     resourceType: 'MedicalRecord',
     resourceId: recordId,
+    metadata: { patientId: record.patientId, fileName: record.fileName },
     ipAddress: req.ip
   });
+
+  if (actor.id !== record.patientId) {
+    await createNotification({
+      userId: record.patientId,
+      type: 'MEDICAL_RECORD_DELETED',
+      title: 'Medical Record Deleted',
+      body: `${actor.fullName} deleted "${record.title}".`,
+      entityType: 'MedicalRecord',
+      entityId: recordId
+    });
+  }
 
   res.json({ message: 'Medical record deleted' });
 }

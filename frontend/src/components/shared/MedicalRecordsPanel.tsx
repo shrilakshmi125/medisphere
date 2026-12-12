@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, Eye, FileText, Lock, Shield, Trash2, Upload, X } from 'lucide-react';
+import { Eye, FileText, Lock, Shield, Trash2, Upload, X } from 'lucide-react';
 import { api, getErrorMessage } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -73,6 +73,7 @@ export function MedicalRecordsPanel({
   const [permissionDuration, setPermissionDuration] = useState('7');
   const [accessRequestRecord, setAccessRequestRecord] = useState<MedicalRecordItem | null>(null);
   const [accessRequestReason, setAccessRequestReason] = useState('');
+  const [recordToDelete, setRecordToDelete] = useState<MedicalRecordItem | null>(null);
 
   const loadRecords = useCallback(async () => {
     try {
@@ -134,24 +135,14 @@ export function MedicalRecordsPanel({
     }
   };
 
-  const handleOpenDocument = async (record: MedicalRecordItem, download = false) => {
+  const handleOpenDocument = async (record: MedicalRecordItem) => {
     try {
       const response = await api.get(`/records/${record.id}/file`, {
-        params: download ? { download: 'true' } : undefined,
         responseType: 'blob'
       });
       const blobUrl = URL.createObjectURL(
         new Blob([response.data], { type: record.mimeType })
       );
-
-      if (download) {
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = record.fileName;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
-        return;
-      }
 
       if (viewer?.blobUrl) URL.revokeObjectURL(viewer.blobUrl);
       setViewer({ record, blobUrl });
@@ -178,6 +169,7 @@ export function MedicalRecordsPanel({
     try {
       await api.delete(`/records/${recordId}`);
       toast('Medical record deleted', 'success');
+      setRecordToDelete(null);
       await loadRecords();
     } catch (err) {
       toast('Delete failed', 'error', getErrorMessage(err));
@@ -437,17 +429,10 @@ export function MedicalRecordsPanel({
               <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => void handleOpenDocument(rec, false)}
+                  onClick={() => void handleOpenDocument(rec)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0f2744] text-white text-xs font-semibold hover:bg-[#173a64]"
                 >
                   <Eye className="w-3.5 h-3.5" /> Open Viewer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenDocument(rec, true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
-                >
-                  <Download className="w-3.5 h-3.5" /> Download
                 </button>
                 {user?.role === 'PATIENT' && (
                   <>
@@ -460,7 +445,7 @@ export function MedicalRecordsPanel({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleDelete(rec.id)}
+                      onClick={() => setRecordToDelete(rec)}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-rose-600 hover:bg-rose-50 text-xs font-semibold ml-auto"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -633,6 +618,17 @@ export function MedicalRecordsPanel({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(recordToDelete)}
+        title="Delete medical record?"
+        description={`"${recordToDelete?.title ?? 'This record'}" and its stored file will be permanently deleted. Existing access and audit history will remain recorded.`}
+        confirmLabel="Delete record"
+        danger
+        onConfirm={() => {
+          if (recordToDelete) void handleDelete(recordToDelete.id);
+        }}
+        onCancel={() => setRecordToDelete(null)}
+      />
     </div>
   );
 }

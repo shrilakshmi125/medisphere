@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" role="img" aria-labelledby="title desc">
+  <title id="title">Caretaker prescription view</title><desc id="desc">A caregiver reviewing a patient's authorized prescription details.</desc>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#faf5ff"/><stop offset="1" stop-color="#fdf2f8"/></linearGradient></defs>
+  <rect width="1000" height="600" rx="48" fill="url(#bg)"/>
+  <rect x="140" y="75" width="520" height="470" rx="38" fill="#fff" stroke="#e9d5ff" stroke-width="3"/>
+  <rect x="180" y="115" width="440" height="76" rx="18" fill="#7c3aed"/><circle cx="225" cy="153" r="19" fill="#fff"/><path d="M216 153h18M225 144v18" stroke="#7c3aed" stroke-width="5" stroke-linecap="round"/>
+  <g fill="#faf5ff" stroke="#ede9fe" stroke-width="2"><rect x="180" y="225" width="440" height="92" rx="18"/><rect x="180" y="337" width="440" height="92" rx="18"/><rect x="180" y="449" width="440" height="60" rx="18"/></g>
+  <g fill="#475569"><rect x="215" y="252" width="250" height="13" rx="6"/><rect x="215" y="280" width="175" height="10" rx="5"/><rect x="215" y="364" width="220" height="13" rx="6"/><rect x="215" y="392" width="190" height="10" rx="5"/></g>
+  <g transform="translate(705 155)"><circle cx="100" cy="80" r="68" fill="#f3e8ff"/><path d="M48 220c8-84 28-112 52-112s44 28 52 112" fill="#fff" stroke="#7c3aed" stroke-width="12"/><rect x="58" y="120" width="84" height="58" rx="12" fill="#a855f7"/><path d="M75 149h50" stroke="#fff" stroke-width="8" stroke-linecap="round"/></g>
+</svg>

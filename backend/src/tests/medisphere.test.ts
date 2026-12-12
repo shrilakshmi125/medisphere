@@ -5,6 +5,7 @@ import EmbeddedPostgres from 'embedded-postgres';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Express } from 'express';
+import { getKolkataDateParts } from '../utils/timezone.js';
 
 const TEST_PORT = 5434;
 const TEST_DB_URL = `postgresql://postgres:postgres@localhost:${TEST_PORT}/medisphere_test?schema=public`;
@@ -41,6 +42,7 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
 
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';
+    process.env.DEMO_DOCTOR_PLEDGE_ACCESS = 'false';
     process.env.DATABASE_URL = TEST_DB_URL;
     process.env.UPLOAD_DIR = TEST_UPLOAD_DIR;
     process.env.BCRYPT_ROUNDS = '6';
@@ -180,6 +182,36 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
     caretakerId = ct.body.user.id;
   });
 
+  it('labels demo doctor pledge access without weakening production verification', async () => {
+    const { env } = await import('../config/env.js');
+    const originalDemoAccess = env.demoDoctorPledgeAccess;
+    const originalProductionMode = env.isProd;
+    try {
+      const denied = await request(app)
+        .get('/api/donors/organ-pledges')
+        .set('Authorization', `Bearer ${doctorToken}`);
+      expect(denied.status).toBe(403);
+
+      env.demoDoctorPledgeAccess = true;
+      env.isProd = true;
+      const productionDenied = await request(app)
+        .get('/api/donors/organ-pledges')
+        .set('Authorization', `Bearer ${doctorToken}`);
+      expect(productionDenied.status).toBe(403);
+
+      env.isProd = false;
+      const demoAccess = await request(app)
+        .get('/api/donors/organ-pledges')
+        .set('Authorization', `Bearer ${doctorToken}`);
+      expect(demoAccess.status).toBe(200);
+      expect(demoAccess.body.demoAccess).toBe(true);
+      expect(demoAccess.body.notice).toContain('not officially verified');
+    } finally {
+      env.demoDoctorPledgeAccess = originalDemoAccess;
+      env.isProd = originalProductionMode;
+    }
+  });
+
   it('enforces login, logout, protected routes, and blocks role escalation', async () => {
     const unauth = await request(app).get('/api/appointments');
     expect(unauth.status).toBe(401);
@@ -268,6 +300,20 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
       .send({ slotId: slotId1, reason: 'Rebooked checkup' });
     expect(rebook.status).toBe(201);
     appointmentId = rebook.body.appointment.id;
+
+    const patientDetails = await request(app)
+      .get(`/api/appointments/${appointmentId}`)
+      .set('Authorization', `Bearer ${patientToken}`);
+    expect(patientDetails.status).toBe(200);
+    expect(patientDetails.body.appointment.doctor.fullName).toBe('Kavya Nair');
+    expect(patientDetails.body.appointment.slot.startTime).toBeTruthy();
+
+    const doctorDetails = await request(app)
+      .get(`/api/appointments/${appointmentId}`)
+      .set('Authorization', `Bearer ${doctorToken}`);
+    expect(doctorDetails.status).toBe(200);
+    expect(doctorDetails.body.appointment.patient.phone).toBe('9876543210');
+    expect(doctorDetails.body.appointment.patient.patientProfile.bloodGroup).toBe('A_POS');
 
     const accept = await request(app)
       .patch(`/api/appointments/${appointmentId}`)
@@ -430,10 +476,11 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
   });
 
   it('manages medication doses, TAKEN/SKIPPED/SNOOZED actions, and persistent due/missed recovery', async () => {
-    const today = new Date();
+    const today = getKolkataDateParts(new Date()).dateString;
     const pastTime = new Date(Date.now() - 10 * 60 * 1000); // 10 mins ago -> due now
-    const hh = String(pastTime.getHours()).padStart(2, '0');
-    const mm = String(pastTime.getMinutes()).padStart(2, '0');
+    const pastIst = getKolkataDateParts(pastTime);
+    const hh = String(pastIst.hour).padStart(2, '0');
+    const mm = String(pastIst.minute).padStart(2, '0');
 
     const schedRes = await request(app)
       .post('/api/medications/schedules')
@@ -441,12 +488,14 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
       .send({
         medicineName: 'Metformin',
         dosage: '500mg',
+        numberOfTablets: 2,
         frequency: 'Daily',
-        startDate: today.toISOString().slice(0, 10),
+        startDate: today,
         reminderTimes: [`${hh}:${mm}`, '23:55'],
         instructions: 'After breakfast'
       });
     expect(schedRes.status).toBe(201);
+    expect(schedRes.body.schedule.numberOfTablets).toBe(2);
 
     // Run scheduler twice -> triggers due reminder once without duplicates
     const run1 = await processDueJobs();
@@ -537,25 +586,12 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
       });
     expect(permUpdate.status).toBe(200);
 
-      const prescriptionRequest = await request(app)
-        .post('/api/prescriptions/access/request')
-        .set('Authorization', `Bearer ${caretakerToken}`)
-        .send({
-          patientId,
-          prescriptionId: prescriptionIdV1,
-          reason: 'Assist with medication schedule and adherence.'
-        });
-      expect(prescriptionRequest.status).toBe(201);
-      const caretakerRxDenied = await request(app)
-        .get(`/api/prescriptions?patientId=${patientId}`)
-        .set('Authorization', `Bearer ${caretakerToken}`);
-      expect(caretakerRxDenied.body.prescriptions).toHaveLength(0);
+    const caretakerAppointmentDetails = await request(app)
+      .get(`/api/appointments/${appointmentId}`)
+      .set('Authorization', `Bearer ${caretakerToken}`);
+    expect(caretakerAppointmentDetails.status).toBe(200);
+    expect(caretakerAppointmentDetails.body.appointment.patient.patientProfile).toBeNull();
 
-      const prescriptionGrant = await request(app)
-        .patch(`/api/prescriptions/access/${prescriptionRequest.body.access.id}`)
-        .set('Authorization', `Bearer ${patientToken}`)
-        .send({ action: 'APPROVE', expiresInDays: 1 });
-      expect(prescriptionGrant.status).toBe(200);
       const caretakerRxAllowed = await request(app)
         .get(`/api/prescriptions?patientId=${patientId}`)
         .set('Authorization', `Bearer ${caretakerToken}`);
@@ -563,42 +599,45 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
         prescriptionIdV1
       );
 
-      await prisma.prescriptionAccess.update({
-        where: { id: prescriptionRequest.body.access.id },
-        data: { expiresAt: new Date(Date.now() - 1000) }
-      });
-      const caretakerRxExpired = await request(app)
-        .get(`/api/prescriptions?patientId=${patientId}`)
-        .set('Authorization', `Bearer ${caretakerToken}`);
-      expect(caretakerRxExpired.body.prescriptions).toHaveLength(0);
-      const prescriptionHistory = await request(app)
-        .get('/api/prescriptions/access/requests')
-        .set('Authorization', `Bearer ${patientToken}`);
-      expect(prescriptionHistory.body.requests[0].status).toBe('EXPIRED');
-
-      const secondPrescriptionRequest = await request(app)
-        .post('/api/prescriptions/access/request')
-        .set('Authorization', `Bearer ${caretakerToken}`)
+      await request(app)
+        .put(`/api/caretakers/${caretakerRelId}/permissions`)
+        .set('Authorization', `Bearer ${patientToken}`)
         .send({
-          patientId,
-          prescriptionId: prescriptionIdV1,
-          reason: 'Confirming adherence after the initial access period.'
+          viewAppointments: true,
+          manageAppointments: true,
+          viewMedications: true,
+          recordMedicationTaken: true,
+          viewMedicalRecords: true,
+          viewPrescriptions: false,
+          assistDonorRequests: true,
+          viewDoctorCommunication: true,
+          receiveEmergencyAlerts: true
         });
-      expect(secondPrescriptionRequest.status).toBe(201);
-      const prescriptionRegrant = await request(app)
-        .patch(`/api/prescriptions/access/${secondPrescriptionRequest.body.access.id}`)
-        .set('Authorization', `Bearer ${patientToken}`)
-        .send({ action: 'APPROVE', expiresInDays: 1 });
-      expect(prescriptionRegrant.status).toBe(200);
-      const revokedPrescription = await request(app)
-        .patch(`/api/prescriptions/access/${secondPrescriptionRequest.body.access.id}`)
-        .set('Authorization', `Bearer ${patientToken}`)
-        .send({ action: 'REVOKE' });
-      expect(revokedPrescription.status).toBe(200);
       const caretakerRxRevoked = await request(app)
         .get(`/api/prescriptions?patientId=${patientId}`)
         .set('Authorization', `Bearer ${caretakerToken}`);
       expect(caretakerRxRevoked.body.prescriptions).toHaveLength(0);
+
+      await request(app)
+        .put(`/api/caretakers/${caretakerRelId}/permissions`)
+        .set('Authorization', `Bearer ${patientToken}`)
+        .send({
+          viewAppointments: true,
+          manageAppointments: true,
+          viewMedications: true,
+          recordMedicationTaken: true,
+          viewMedicalRecords: true,
+          viewPrescriptions: true,
+          assistDonorRequests: true,
+          viewDoctorCommunication: true,
+          receiveEmergencyAlerts: true
+        });
+      const caretakerRxRestored = await request(app)
+        .get(`/api/prescriptions?patientId=${patientId}`)
+        .set('Authorization', `Bearer ${caretakerToken}`);
+      expect(caretakerRxRestored.body.prescriptions.map((item: { id: string }) => item.id)).toContain(
+        prescriptionIdV1
+      );
 
     // Now caretaker CAN book appointment & assist with donor request & view medical record
     const allowedBook = await request(app)
@@ -606,6 +645,114 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
       .set('Authorization', `Bearer ${caretakerToken}`)
       .send({ slotId: slotId2, patientId, reason: 'Booked by caretaker' });
     expect(allowedBook.status).toBe(201);
+
+    const caretakerDonorRequest = await request(app)
+      .post('/api/donors/requests')
+      .set('Authorization', `Bearer ${caretakerToken}`)
+      .send({
+        patientId,
+        requestedBloodGroup: 'A_POS',
+        unitsNeeded: 1,
+        hospitalName: 'South City Hospital',
+        urgency: 'URGENT'
+      });
+    expect(caretakerDonorRequest.status).toBe(201);
+    const caretakerDonorRequestId = caretakerDonorRequest.body.donorRequest.id;
+
+    const caretakerRequestBeforeResponse = await request(app)
+      .get('/api/donors/requests')
+      .set('Authorization', `Bearer ${caretakerToken}`);
+    const patientRequestBeforeResponse = await request(app)
+      .get('/api/donors/requests')
+      .set('Authorization', `Bearer ${patientToken}`);
+    const doctorRequestBeforeResponse = await request(app)
+      .get('/api/donors/requests')
+      .set('Authorization', `Bearer ${doctorToken}`);
+    const caretakerRequestEntry = caretakerRequestBeforeResponse.body.requests.find(
+      (item: { id: string }) => item.id === caretakerDonorRequestId
+    );
+    expect(caretakerRequestEntry).toBeTruthy();
+    expect(
+      caretakerRequestEntry.responses.every(
+        (response: { donor: { phone: string | null } }) => response.donor.phone === null
+      )
+    ).toBe(true);
+    expect(
+      patientRequestBeforeResponse.body.requests.some(
+        (item: { id: string }) => item.id === caretakerDonorRequestId
+      )
+    ).toBe(true);
+    expect(
+      doctorRequestBeforeResponse.body.requests.some(
+        (item: { id: string }) => item.id === caretakerDonorRequestId
+      )
+    ).toBe(true);
+
+    const notifiedDoctor = await request(app)
+      .get('/api/notifications')
+      .set('Authorization', `Bearer ${doctorToken}`);
+    expect(
+      notifiedDoctor.body.notifications.some(
+        (notification: { entityId?: string }) => notification.entityId === caretakerDonorRequestId
+      )
+    ).toBe(true);
+
+    const caretakerDonorAccepted = await request(app)
+      .post(`/api/donors/requests/${caretakerDonorRequestId}/respond`)
+      .set('Authorization', `Bearer ${donorToken}`)
+      .send({ status: 'ACCEPTED', consentToShareContact: true });
+    expect(caretakerDonorAccepted.status).toBe(200);
+
+    const caretakerRequestAfterResponse = await request(app)
+      .get('/api/donors/requests')
+      .set('Authorization', `Bearer ${caretakerToken}`);
+    const caretakerRequestAfterEntry = caretakerRequestAfterResponse.body.requests.find(
+      (item: { id: string }) => item.id === caretakerDonorRequestId
+    );
+    expect(
+      caretakerRequestAfterEntry.responses.some(
+        (response: { donor: { id: string; phone: string | null } }) =>
+          response.donor.id === donorId && response.donor.phone === '9822223333'
+      )
+    ).toBe(true);
+
+    const caretakerDonorChat = await request(app)
+      .post('/api/messaging/conversations')
+      .set('Authorization', `Bearer ${caretakerToken}`)
+      .send({ participantIds: [donorId], donorRequestId: caretakerDonorRequestId });
+    expect(caretakerDonorChat.status).toBe(201);
+
+    const unauthorizedDonorChat = await request(app)
+      .post('/api/messaging/conversations')
+      .set('Authorization', `Bearer ${patient2Token}`)
+      .send({ participantIds: [donorId], donorRequestId: caretakerDonorRequestId });
+    expect(unauthorizedDonorChat.status).toBe(403);
+
+    const linkedDoctorContactsDonor = await request(app)
+      .patch(`/api/donors/requests/${caretakerDonorRequestId}/status`)
+      .set('Authorization', `Bearer ${doctorToken}`)
+      .send({ status: 'CONTACTED', donorId });
+    expect(linkedDoctorContactsDonor.status).toBe(200);
+    const caretakerRequestUpdates = await request(app)
+      .get('/api/notifications')
+      .set('Authorization', `Bearer ${caretakerToken}`);
+    const donorRequestUpdates = await request(app)
+      .get('/api/notifications')
+      .set('Authorization', `Bearer ${donorToken}`);
+    expect(
+      caretakerRequestUpdates.body.notifications.some(
+        (notification: { entityId?: string; type?: string }) =>
+          notification.entityId === caretakerDonorRequestId &&
+          notification.type === 'DONOR_REQUEST_CONTACTED'
+      )
+    ).toBe(true);
+    expect(
+      donorRequestUpdates.body.notifications.some(
+        (notification: { entityId?: string; type?: string }) =>
+          notification.entityId === caretakerDonorRequestId &&
+          notification.type === 'DONOR_REQUEST_CONTACTED'
+      )
+    ).toBe(true);
 
     const ctRecordGrant = await request(app)
       .patch(`/api/records/${recordId}/access`)
@@ -709,6 +856,12 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
       .send({ participantIds: [donorPrivateId], donorRequestId });
     expect(unconsentedChat.status).toBe(403);
 
+    const prematureFulfillment = await request(app)
+      .patch(`/api/donors/requests/${donorRequestId}/status`)
+      .set('Authorization', `Bearer ${doctorToken}`)
+      .send({ status: 'FULFILLED', donorId: donorPrivateId });
+    expect(prematureFulfillment.status).toBe(409);
+
     // Donor accepts WITH contact consent
     const respAccept = await request(app)
       .post(`/api/donors/requests/${donorRequestId}/respond`)
@@ -755,6 +908,11 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
       .set('Authorization', `Bearer ${doctorToken}`)
       .send({ status: 'FULFILLED', donorId, unitsDonated: 2 });
     expect(fulfill.status).toBe(200);
+    const duplicateFulfill = await request(app)
+      .patch(`/api/donors/requests/${donorRequestId}/status`)
+      .set('Authorization', `Bearer ${doctorToken}`)
+      .send({ status: 'FULFILLED', donorId, unitsDonated: 2 });
+    expect(duplicateFulfill.status).toBe(400);
 
     const histRes = await request(app)
       .get('/api/donors/history')
@@ -774,6 +932,38 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
     expect(patDonorReq.status).toBe(201);
     privateDonorRequestId = patDonorReq.body.donorRequest.id;
     expect(privateDonorRequestId).toBeTruthy();
+
+    const linkedDoctorRequests = await request(app)
+      .get('/api/donors/requests')
+      .set('Authorization', `Bearer ${doctorToken}`);
+    expect(
+      linkedDoctorRequests.body.requests.some(
+        (item: { id: string }) => item.id === privateDonorRequestId
+      )
+    ).toBe(true);
+
+    await prisma.donorRequest.update({
+      where: { id: privateDonorRequestId },
+      data: { expiresAt: new Date(Date.now() - 60_000) }
+    });
+    const expiration = await processDueJobs();
+    expect(expiration.expiredDonorRequests).toBe(1);
+    const expiredRequest = await prisma.donorRequest.findUnique({
+      where: { id: privateDonorRequestId },
+      select: { status: true }
+    });
+    expect(expiredRequest?.status).toBe('EXPIRED');
+
+    const donorExpiryNotifications = await request(app)
+      .get('/api/notifications')
+      .set('Authorization', `Bearer ${donorPrivateToken}`);
+    expect(
+      donorExpiryNotifications.body.notifications.some(
+        (notification: { entityId?: string; type?: string }) =>
+          notification.entityId === privateDonorRequestId &&
+          notification.type === 'DONOR_REQUEST_EXPIRED'
+      )
+    ).toBe(true);
   });
 
   it('enforces organ pledge visibility and secure contact consent', async () => {
@@ -782,17 +972,14 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
       data: { isVerified: true }
     });
     const donorConsent = await request(app)
-      .patch('/api/auth/profile')
+      .put('/api/donors/organ-pledge')
       .set('Authorization', `Bearer ${donorToken}`)
       .send({
-        profileData: {
-          consentOrganInterest: true,
-          consentOrganVisibility: true,
-          consentOrganContact: true,
-          organPreferences: ['Kidneys'],
-          preferredContact: 'PHONE',
-          allowPhoneSharing: true
-        }
+        categories: ['Kidneys'],
+        consentVisibility: true,
+        consentContact: true,
+        preferredContact: 'PHONE',
+        allowPhoneSharing: true
       });
     expect(donorConsent.status).toBe(200);
 
@@ -848,13 +1035,31 @@ describe('MediSphere Full-Stack Integration Suite (PostgreSQL)', () => {
     expect(message.status).toBe(201);
 
     await request(app)
-      .patch('/api/auth/profile')
+      .put('/api/donors/organ-pledge')
       .set('Authorization', `Bearer ${donorToken}`)
-      .send({ profileData: { consentOrganContact: false } });
+      .send({
+        categories: ['Kidneys'],
+        consentVisibility: true,
+        consentContact: false,
+        preferredContact: 'PHONE',
+        allowPhoneSharing: true
+      });
     const afterRevoke = await request(app)
       .get(`/api/messaging/conversations/${donorConversationId}/messages`)
       .set('Authorization', `Bearer ${doctorToken}`);
     expect(afterRevoke.status).toBe(403);
+
+    const withdrawn = await request(app)
+      .delete('/api/donors/organ-pledge')
+      .set('Authorization', `Bearer ${donorToken}`);
+    expect(withdrawn.status).toBe(200);
+    const pledgeState = await request(app)
+      .get('/api/donors/organ-pledge')
+      .set('Authorization', `Bearer ${donorToken}`);
+    expect(pledgeState.body.pledge.status).toBe('WITHDRAWN');
+    expect(pledgeState.body.pledge.events.map((event: { action: string }) => event.action)).toContain(
+      'WITHDRAWN'
+    );
   });
 
   it('persists manual location updates and returns real analytics from DB', async () => {

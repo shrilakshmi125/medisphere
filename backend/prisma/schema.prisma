@@ -113,6 +113,12 @@ enum PrescriptionAccessStatus {
   REVOKED
 }
 
+enum PrescriptionStatus {
+  DRAFT
+  ISSUED
+  ARCHIVED
+}
+
 enum DonorContactRequestStatus {
   PENDING
   ACCEPTED
@@ -162,6 +168,11 @@ enum DonorResponseStatus {
   WITHDRAWN
   CONTACTED
   COMPLETED
+}
+
+enum OrganPledgeStatus {
+  ACTIVE
+  WITHDRAWN
 }
 
 enum ConversationType {
@@ -227,6 +238,7 @@ model User {
   doctorDonorRequests   DonorRequest[]    @relation("DoctorDonorRequests")
   createdDonorRequests  DonorRequest[]    @relation("CreatedDonorRequests")
   donorResponses        DonorResponse[]   @relation("DonorResponses")
+  organPledge           OrganPledge?
   donorContactRequestsReceived DonorContactRequest[] @relation("DonorContactRequestDonor")
   donorContactRequestsSent DonorContactRequest[] @relation("DonorContactRequestRequester")
   donationHistories     DonationHistory[] @relation("DonorHistories")
@@ -359,6 +371,38 @@ model DonorProfile {
   location Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
 
   @@index([bloodGroup, isAvailable])
+}
+
+model OrganPledge {
+  id                     String            @id @default(uuid())
+  donorId                String            @unique
+  status                 OrganPledgeStatus @default(ACTIVE)
+  categories             String[]
+  consentVisibility      Boolean           @default(false)
+  consentContact         Boolean           @default(false)
+  preferredContact       ContactMethod     @default(IN_APP)
+  allowPhoneSharing      Boolean           @default(false)
+  withdrawnAt            DateTime?
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  donor  User               @relation(fields: [donorId], references: [id], onDelete: Cascade)
+  events OrganPledgeEvent[]
+
+  @@index([status, consentVisibility])
+}
+
+model OrganPledgeEvent {
+  id        String   @id @default(uuid())
+  pledgeId  String
+  actorId   String
+  action    String
+  details   Json?
+  createdAt DateTime @default(now())
+
+  pledge OrganPledge @relation(fields: [pledgeId], references: [id], onDelete: Cascade)
+
+  @@index([pledgeId, createdAt])
 }
 
 model CaretakerProfile {
@@ -547,28 +591,31 @@ model MedicalRecordAudit {
 }
 
 model Prescription {
-  id                   String    @id @default(uuid())
+  id                   String             @id @default(uuid())
   patientId            String
   doctorId             String
   appointmentId        String?
+  status               PrescriptionStatus @default(ISSUED)
   diagnosis            String?
   notes                String?
-  version              Int       @default(1)
+  version              Int                @default(1)
   parentPrescriptionId String?
-  isLatest             Boolean   @default(true)
+  isLatest             Boolean            @default(true)
   validUntil           DateTime?
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  archivedAt           DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 
-  patient     User               @relation("PatientPrescriptions", fields: [patientId], references: [id], onDelete: Cascade)
-  doctor      User               @relation("DoctorPrescriptions", fields: [doctorId], references: [id], onDelete: Cascade)
-  appointment Appointment?       @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  parent      Prescription?      @relation("PrescriptionVersions", fields: [parentPrescriptionId], references: [id], onDelete: SetNull)
-  revisions   Prescription[]     @relation("PrescriptionVersions")
-  items       PrescriptionItem[]
+  patient      User                 @relation("PatientPrescriptions", fields: [patientId], references: [id], onDelete: Cascade)
+  doctor       User                 @relation("DoctorPrescriptions", fields: [doctorId], references: [id], onDelete: Cascade)
+  appointment  Appointment?         @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  parent       Prescription?        @relation("PrescriptionVersions", fields: [parentPrescriptionId], references: [id], onDelete: SetNull)
+  revisions    Prescription[]       @relation("PrescriptionVersions")
+  items        PrescriptionItem[]
   accessGrants PrescriptionAccess[]
 
   @@index([patientId, isLatest])
+  @@index([patientId, status, isLatest])
   @@index([doctorId])
 }
 
@@ -618,6 +665,7 @@ model MedicationSchedule {
   addedById             String
   medicineName          String
   dosage                String
+  numberOfTablets       Int       @default(1)
   frequency             String
   startDate             DateTime
   endDate               DateTime?
@@ -625,6 +673,7 @@ model MedicationSchedule {
   instructions          String?
   prescribingDoctorName String?
   isActive              Boolean   @default(true)
+  archivedAt            DateTime?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -783,6 +832,7 @@ model Conversation {
 
   @@index([patientId])
   @@index([donorRequestId])
+  @@index([donorContactRequestId])
 }
 
 model ConversationParticipant {

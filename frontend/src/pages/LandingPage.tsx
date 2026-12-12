@@ -19,8 +19,9 @@ import {
   UserCheck,
   Users
 } from 'lucide-react';
-import { BrandLogo } from '../components/ui/Common';
+import { BrandLogo, FeatureImage } from '../components/ui/Common';
 import { useAuth } from '../context/AuthContext';
+import { ASSETS } from '../assets';
 
 const ROLE_PORTALS = [
   {
@@ -221,6 +222,12 @@ export function LandingPage() {
             className="relative"
           >
             <div className="rounded-3xl bg-white/10 border border-white/15 backdrop-blur-md p-6 sm:p-8 shadow-2xl">
+              <FeatureImage
+                src={ASSETS.landingHero}
+                alt="Connected healthcare ecosystem"
+                containerClassName="mb-5 border-white/20 bg-white/10"
+                className="max-h-52 object-contain py-3"
+              />
               <div className="grid grid-cols-2 gap-4">
                 <div className="rounded-2xl bg-white/10 p-4 border border-teal-400/30">
                   <Users className="w-6 h-6 text-teal-300 mb-2" />

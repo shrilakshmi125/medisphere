@@ -3,7 +3,8 @@ import { HeartHandshake } from 'lucide-react';
 import { api, getErrorMessage } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { EmptyState, StatusBadge } from '../ui/Common';
+import { EmptyState, FeatureImage, StatusBadge } from '../ui/Common';
+import { ASSETS } from '../../assets';
 
 interface Pledge {
   donorRef?: string;
@@ -29,6 +30,9 @@ export function OrganPledgeDiscoveryPanel() {
   const [pledges, setPledges] = useState<Pledge[]>([]);
   const [requests, setRequests] = useState<ContactRequest[]>([]);
   const [reason, setReason] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [cityFilter, setCityFilter] = useState('');
+  const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const isDoctor = user?.role === 'DOCTOR';
 
@@ -36,9 +40,16 @@ export function OrganPledgeDiscoveryPanel() {
     setLoading(true);
     try {
       const { data } = await api.get<{ pledges: Pledge[]; notice: string }>(
-        '/donors/organ-pledges'
+        '/donors/organ-pledges',
+        {
+          params: {
+            ...(categoryFilter ? { category: categoryFilter } : {}),
+            ...(cityFilter ? { city: cityFilter } : {})
+          }
+        }
       );
       setPledges(data.pledges);
+      setNotice(data.notice);
       if (isDoctor) {
         const requestData = await api.get<{ requests: ContactRequest[] }>('/donors/organ-requests');
         setRequests(requestData.data.requests);
@@ -48,7 +59,7 @@ export function OrganPledgeDiscoveryPanel() {
     } finally {
       setLoading(false);
     }
-  }, [isDoctor, toast]);
+  }, [categoryFilter, cityFilter, isDoctor, toast]);
 
   useEffect(() => {
     void loadData();
@@ -98,15 +109,53 @@ export function OrganPledgeDiscoveryPanel() {
 
   return (
     <section className="space-y-4">
+      {!isDoctor && (
+        <FeatureImage
+          src={ASSETS.patientOrganPledge}
+          alt="Privacy-protected organ pledge discovery"
+          containerClassName="max-h-52"
+          className="max-h-52 object-contain py-3"
+        />
+      )}
       <div className="bg-white rounded-2xl border border-slate-200 p-5">
         <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
           <HeartHandshake className="h-5 w-5 text-rose-600" />
           Consent-authorized Organ Donation Interest
         </h2>
-        <p className="text-xs text-slate-600 mt-1">
-          Registered non-binding pledge categories only. This is not a compatibility or medical
-          eligibility assessment; evaluation must be performed by qualified professionals.
+        <p
+          role={notice.startsWith('DEMO ACCESS:') ? 'status' : undefined}
+          className={`text-xs mt-1 ${
+            notice.startsWith('DEMO ACCESS:')
+              ? 'rounded-lg border border-amber-300 bg-amber-50 p-2 font-semibold text-amber-900'
+              : 'text-slate-600'
+          }`}
+        >
+          {notice ||
+            'Registered non-binding pledge categories only. This is not a compatibility or medical eligibility assessment.'}
         </p>
+        {isDoctor && (
+          <div className="mt-4 grid sm:grid-cols-3 gap-2">
+            <input
+              value={categoryFilter}
+              onChange={(event) => setCategoryFilter(event.target.value)}
+              placeholder="Filter by organ category"
+              className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
+            />
+            <input
+              value={cityFilter}
+              onChange={(event) => setCityFilter(event.target.value)}
+              placeholder="Filter by city"
+              className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              className="px-3 py-2 rounded-xl bg-[#0f2744] text-white text-xs font-semibold"
+            >
+              Apply Filters
+            </button>
+          </div>
+        )}
         {loading ? (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4 animate-pulse">
             {[1, 2, 3].map((item) => (
