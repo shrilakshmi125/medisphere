@@ -29,7 +29,7 @@ import { api, getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { DashboardLayout, NavTab } from '../components/layout/DashboardLayout';
-import { ConfirmDialog, EmptyState, StatusBadge } from '../components/ui/Common';
+import { ConfirmDialog, EmptyState, FeatureImage, StatusBadge } from '../components/ui/Common';
 import { FacilityDiscoveryPanel } from '../components/shared/FacilityDiscoveryPanel';
 import { MedicalRecordsPanel } from '../components/shared/MedicalRecordsPanel';
 import { MedicationPanel } from '../components/shared/MedicationPanel';
@@ -419,6 +419,12 @@ export function PatientDashboard() {
     >
       {tab === 'overview' && (
         <div className="space-y-6">
+          <FeatureImage
+            src="/images/dashboard-patient.svg"
+            alt="Patient Health Dashboard Overview"
+            containerClassName="max-h-64 mb-6"
+            className="max-h-64 object-contain py-4"
+          />
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <p className="text-xs font-medium text-slate-500">Upcoming Appointments</p>
@@ -514,6 +520,12 @@ export function PatientDashboard() {
 
       {tab === 'doctors' && (
         <div className="space-y-6">
+          <FeatureImage
+            src="/images/find-doctors.svg"
+            alt="Find Professional Doctors & Specialists"
+            containerClassName="max-h-56 mb-4"
+            className="max-h-56 object-contain py-3"
+          />
           <form
             onSubmit={handleFilterDoctors}
             className="bg-white rounded-2xl border border-slate-200 p-5 grid sm:grid-cols-4 gap-3"
@@ -616,6 +628,12 @@ export function PatientDashboard() {
 
       {tab === 'appointments' && (
         <div className="space-y-4">
+          <FeatureImage
+            src="/images/appointments.svg"
+            alt="Hospital Consultations & Appointments"
+            containerClassName="max-h-52 mb-4"
+            className="max-h-52 object-contain py-3"
+          />
           {appointments.length === 0 ? (
             <EmptyState
               icon={Calendar}
@@ -709,6 +727,12 @@ export function PatientDashboard() {
 
       {tab === 'caretakers' && (
         <div className="space-y-6">
+          <FeatureImage
+            src="/images/caretakers.svg"
+            alt="Caregiver & Family Assistance"
+            containerClassName="max-h-56 mb-4"
+            className="max-h-56 object-contain py-3"
+          />
           <form
             onSubmit={handleInviteCaretaker}
             className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col sm:flex-row gap-3"

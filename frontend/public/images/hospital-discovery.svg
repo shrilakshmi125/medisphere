@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" role="img" aria-labelledby="hdTitle hdDesc">
+  <title id="hdTitle">Hospital Discovery Illustration</title>
+  <desc id="hdDesc">Hospital building and healthcare facility with medical cross, map pin and ambulance in teal and indigo accents</desc>
+  <defs>
+    <linearGradient id="hdGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14b8a6"/>
+      <stop offset="100%" stop-color="#0f2744"/>
+    </linearGradient>
+    <filter id="hdShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="10"/><feOffset dx="0" dy="6" result="offsetblur"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.16"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <ellipse cx="960" cy="-100" rx="260" ry="260" fill="#e0e7ff" opacity="0.5"/>
+  <ellipse cx="40" cy="800" rx="240" ry="240" fill="#ccfbf1" opacity="0.5"/>
+  <!-- Hospital building -->
+  <g filter="url(#hdShadow)">
+    <rect x="250" y="220" width="300" height="260" rx="20" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <rect x="250" y="220" width="300" height="70" rx="20" fill="#0f2744"/>
+    <rect x="330" y="240" width="140" height="30" rx="8" fill="#14b8a6"/>
+    <rect x="280" y="290" width="40" height="60" rx="6" fill="#f1f5f9"/>
+    <rect x="330" y="290" width="40" height="60" rx="6" fill="#f1f5f9"/>
+    <rect x="380" y="290" width="40" height="60" rx="6" fill="#f1f5f9"/>
+    <rect x="280" y="370" width="40" height="60" rx="6" fill="#f1f5f9"/>
+    <rect x="330" y="370" width="40" height="60" rx="6" fill="#f1f5f9"/>
+    <rect x="380" y="370" width="40" height="60" rx="6" fill="#f1f5f9"/>
+    <rect x="250" y="460" width="300" height="20" rx="4" fill="#14b8a6"/>
+    <!-- Cross on top -->
+    <rect x="385" y="170" width="30" height="60" rx="4" fill="#e11d48"/>
+    <rect x="365" y="190" width="70" height="30" rx="4" fill="#e11d48"/>
+    <!-- Entrance -->
+    <rect x="365" y="420" width="70" height="40" rx="8" fill="#f1f5f9"/>
+    <rect x="385" y="425" width="30" height="30" rx="4" fill="#14b8a6"/>
+  </g>
+  <!-- Ambulance -->
+  <g filter="url(#hdShadow)" transform="translate(680, 400)">
+    <rect width="150" height="70" rx="12" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <rect x="10" y="10" width="130" height="40" rx="4" fill="#e11d48"/>
+    <rect x="40" y="20" width="20" height="12" rx="2" fill="#cbd5e1"/>
+    <rect x="90" y="20" width="20" height="12" rx="2" fill="#cbd5e1"/>
+    <circle cx="30" cy="62" r="10" fill="#0f2744"/>
+    <circle cx="120" cy="62" r="10" fill="#0f2744"/>
+    <rect x="10" y="60" width="10" height="12" rx="2" fill="#0f2744"/>
+    <rect x="130" y="60" width="10" height="12" rx="2" fill="#0f2744"/>
+    <rect x="10" y="4" width="130" height="6" rx="2" fill="#cbd5e1"/>
+  </g>
+  <!-- Map pin -->
+  <g transform="translate(860, 180)">
+    <path d="M25 5 C25 0 45 0 45 25 C45 45 25 75 25 75 C25 75 5 45 5 25 C5 0 25 0 25 5" fill="#e11d48"/>
+    <circle cx="25" cy="25" r="8" fill="white"/>
+  </g>
+  <!-- Facility cards -->
+  <g transform="translate(720, 300)">
+    <rect width="150" height="180" rx="18" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <rect x="20" y="20" width="110" height="80" rx="10" fill="#f1f5f9"/>
+    <rect x="35" cy="60" width="30" height="30" rx="6" fill="#14b8a6"/>
+    <rect x="85" cy="60" width="30" height="30" rx="6" fill="#14b8a6"/>
+    <rect x="20" y="110" width="110" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="20" y="130" width="80" height="10" rx="5" fill="#cbd5e1"/>
+  </g>
+  <g transform="translate(180, 520)">
+    <rect width="150" height="100" rx="18" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="20" y="20" width="110" height="40" rx="8" fill="#cbd5e1" opacity="0.6"/>
+  </g>
+  <!-- Decorative -->
+  <circle cx="920" cy="620" r="24" fill="#14b8a6" opacity="0.9"/>
+  <circle cx="960" cy="580" r="20" fill="#0f2744" opacity="0.9"/>
+  <circle cx="900" cy="660" r="22" fill="#14b8a6" opacity="0.7"/>
+</svg>

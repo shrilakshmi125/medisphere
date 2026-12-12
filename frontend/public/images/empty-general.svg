@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" role="img" aria-labelledby="egTitle egDesc">
+  <title id="egTitle">Empty State Illustration</title>
+  <desc id="egDesc">Generic empty state with document and sparkle symbols in slate accents</desc>
+  <defs>
+    <filter id="egShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="8"/><feOffset dx="0" dy="4" result="offsetblur"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.12"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#egShadow)">
+    <rect x="190" y="130" width="220" height="180" rx="20" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <rect x="230" y="150" width="140" height="30" rx="6" fill="#f1f5f9"/>
+    <rect x="240" y="200" width="120" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="240" y="220" width="90" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="240" y="240" width="120" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="240" y="260" width="100" height="10" rx="5" fill="#cbd5e1"/>
+  </g>
+  <circle cx="300" cy="320" r="24" fill="#14b8a6" opacity="0.9"/>
+  <circle cx="330" cy="290" r="18" fill="#0f766e" opacity="0.9"/>
+  <circle cx="280" cy="350" r="20" fill="#14b8a6" opacity="0.7"/>
+</svg>

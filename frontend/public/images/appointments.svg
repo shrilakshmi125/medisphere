@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" role="img" aria-labelledby="apTitle apDesc">
+  <title id="apTitle">Appointments Illustration</title>
+  <desc id="apDesc">Doctor-patient consultation in a hospital setting with calendar, clipboard and medical cross symbols in teal accents</desc>
+  <defs>
+    <linearGradient id="apGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14b8a6"/>
+      <stop offset="100%" stop-color="#0f766e"/>
+    </linearGradient>
+    <filter id="apShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="10"/><feOffset dx="0" dy="6" result="offsetblur"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.16"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <ellipse cx="960" cy="-100" rx="260" ry="260" fill="#e0e7ff" opacity="0.5"/>
+  <ellipse cx="40" cy="800" rx="240" ry="240" fill="#ccfbf1" opacity="0.5"/>
+  <!-- Consultation room -->
+  <g filter="url(#apShadow)">
+    <rect x="50" y="220" width="320" height="340" rx="30" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <!-- Doctor on left -->
+    <rect x="70" y="300" width="120" height="220" rx="22" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <circle cx="130" cy="280" r="28" fill="#f5f5f5"/>
+    <path d="M108 305 Q130 335 152 305" fill="none" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+    <rect x="115" cy="268" width="30" height="18" rx="9" fill="#64748b"/>
+    <path d="M110 280 Q130 288 150 280" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round"/>
+    <rect x="20" y="360" width="18" height="140" rx="6" fill="#14b8a6"/>
+    <rect x="112" y="360" width="18" height="140" rx="6" fill="#14b8a6"/>
+    <rect x="40" y="480" width="100" height="30" rx="6" fill="url(#apGrad)"/>
+    <circle cx="90" cy="500" r="14" fill="#0f766e"/>
+    <path d="M82 495 Q90 510 98 495" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"/>
+    <!-- Stethoscope -->
+    <path d="M105 300 Q130 320 155 300 T185 300 Q195 300 195 330 Q195 360 180 375 Q165 390 150 390 Q135 390 130 375 Q125 360 125 330 Q125 300 105 300" fill="none" stroke="#0f2744" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="190" cy="296" r="12" fill="#0f2744"/>
+    <!-- Patient on right -->
+    <rect x="230" y="320" width="120" height="200" rx="22" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <circle cx="290" cy="300" r="28" fill="#f5f5f5"/>
+    <path d="M268 325 Q290 355 312 325" fill="none" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+    <rect x="275" cy="288" width="30" height="18" rx="9" fill="#64748b"/>
+    <path d="M270 300 Q290 308 310 300" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round"/>
+    <rect x="190" y="380" width="18" height="120" rx="6" fill="#7c3aed"/>
+    <rect x="282" y="380" width="18" height="120" rx="6" fill="#7c3aed"/>
+    <rect x="240" y="500" width="100" height="20" rx="4" fill="#f1f5f9"/>
+    <!-- Bed / exam table -->
+    <rect x="70" y="500" width="140" height="50" rx="8" fill="#f1f5f9"/>
+    <rect x="90" y="500" width="20" height="30" rx="4" fill="#14b8a6"/>
+  </g>
+  <!-- Floating calendar & clipboard -->
+  <g transform="translate(450, 160)">
+    <rect width="170" height="220" rx="18" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <rect x="20" y="20" width="130" height="50" rx="8" fill="#14b8a6"/>
+    <circle cx="40" cy="45" r="6" fill="white"/>
+    <circle cx="110" cy="45" r="6" fill="white"/>
+    <rect x="30" y="90" width="110" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="30" y="110" width="80" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="30" y="130" width="60" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="30" y="150" width="110" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="30" y="170" width="90" height="10" rx="5" fill="#cbd5e1"/>
+  </g>
+  <g transform="translate(700, 200)">
+    <rect width="140" height="180" rx="18" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <rect x="20" y="20" width="100" height="40" rx="6" fill="#14b8a6"/>
+    <rect x="30" y="80" width="80" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="30" y="100" width="60" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="30" y="120" width="80" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="30" y="140" width="70" height="10" rx="5" fill="#cbd5e1"/>
+  </g>
+  <!-- Decorative dots -->
+  <circle cx="880" cy="600" r="20" fill="#14b8a6" opacity="0.9"/>
+  <circle cx="920" cy="560" r="16" fill="#0f766e" opacity="0.9"/>
+  <circle cx="860" cy="640" r="18" fill="#14b8a6" opacity="0.7"/>
+</svg>

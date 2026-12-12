@@ -99,6 +99,50 @@ export function SkeletonCard() {
   );
 }
 
+interface FeatureImageProps {
+  src: string;
+  alt: string;
+  fallbackSrc?: string;
+  className?: string;
+  width?: number | string;
+  height?: number | string;
+  containerClassName?: string;
+}
+
+export function FeatureImage({
+  src,
+  alt,
+  fallbackSrc,
+  className = '',
+  containerClassName = ''
+}: FeatureImageProps) {
+  const [errored, setErrored] = React.useState(false);
+  const displaySrc = errored && fallbackSrc ? fallbackSrc : src;
+
+  return (
+    <div
+      className={`relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-sm ${containerClassName}`}
+      aria-label={alt}
+    >
+      <img
+        src={displaySrc}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        className={`block w-full h-auto object-cover transition-opacity duration-300 ease-in-out ${className}`}
+        onError={() => {
+          if (fallbackSrc) setErrored(true);
+        }}
+      />
+      {errored && (
+        <div className="absolute inset-0 flex items-center justify-center bg-slate-200 text-slate-500 text-xs font-medium">
+          Image unavailable
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ConfirmDialog({
   open,
   title,

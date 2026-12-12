@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" role="img" aria-labelledby="heroTitle heroDesc">
+  <title id="heroTitle">MediSphere Healthcare Ecosystem Hero</title>
+  <desc id="heroDesc">Healthcare professionals and patients in a modern clinic setting with teal and purple accents</desc>
+  <defs>
+    <linearGradient id="gradTeal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14b8a6"/>
+      <stop offset="100%" stop-color="#0d9488"/>
+    </linearGradient>
+    <linearGradient id="gradPurple" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8b5cf6"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="gradBlue" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#0f2744"/>
+    </linearGradient>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="12"/>
+      <feOffset dx="0" dy="8" result="offsetblur"/>
+      <feComponentTransfer>
+        <feFuncA type="linear" slope="0.18"/>
+      </feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- Background soft blobs -->
+  <ellipse cx="1100" cy="-100" rx="300" ry="300" fill="#e0e7ff" opacity="0.6"/>
+  <ellipse cx="-100" cy="900" rx="320" ry="320" fill="#fce7f3" opacity="0.6"/>
+  <circle cx="200" cy="200" r="140" fill="#14b8a6" opacity="0.12"/>
+  <!-- Doctor (left) -->
+  <g transform="translate(140, 300)" filter="url(#softShadow)">
+    <rect x="0" y="120" width="220" height="200" rx="24" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <circle cx="110" cy="90" r="42" fill="#f5f5f5"/>
+    <path d="M70 130 Q110 170 150 130" fill="none" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+    <rect x="90" cy="100" width="40" height="22" rx="11" fill="#64748b"/>
+    <path d="M85 112 Q110 122 135 112" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round"/>
+    <rect x="20" y="160" width="30" height="140" rx="8" fill="#0f2744"/>
+    <rect x="170" y="160" width="30" height="140" rx="8" fill="#0f2744"/>
+    <rect x="40" y="280" width="140" height="40" rx="6" fill="url(#gradTeal)"/>
+    <circle cx="110" cy="305" r="20" fill="#14b8a6"/>
+    <path d="M100 300 Q110 315 120 300" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <!-- Patient (center) -->
+  <g transform="translate(500, 320)" filter="url(#softShadow)">
+    <rect x="0" y="140" width="200" height="180" rx="24" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <circle cx="100" cy="100" r="38" fill="#f5f5f5"/>
+    <path d="M65 130 Q100 165 135 130" fill="none" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+    <rect x="85" cy="90" width="30" height="18" rx="9" fill="#64748b"/>
+    <path d="M80 102 Q100 110 120 102" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round"/>
+    <rect x="25" y="190" width="28" height="120" rx="7" fill="#7c3aed"/>
+    <rect x="147" y="190" width="28" height="120" rx="7" fill="#7c3aed"/>
+    <rect x="30" y="290" width="140" height="30" rx="6" fill="#f1f5f9"/>
+    <circle cx="100" cy="310" r="16" fill="#0f2744"/>
+    <path d="M90 305 Q100 320 110 305" fill="none" stroke="#0f2744" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- Heart pulse -->
+    <path d="M150 240 Q165 260 180 240 T210 240" fill="none" stroke="#e11d48" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <!-- Caretaker (right) -->
+  <g transform="translate(860, 340)" filter="url(#softShadow)">
+    <rect x="0" y="160" width="180" height="160" rx="24" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <circle cx="90" cy="120" r="35" fill="#f5f5f5"/>
+    <path d="M55 150 Q90 185 125 150" fill="none" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+    <rect x="75" cy="110" width="30" height="16" rx="8" fill="#64748b"/>
+    <rect x="20" y="210" width="24" height="100" rx="6" fill="#0f2744"/>
+    <rect x="136" y="210" width="24" height="100" rx="6" fill="#0f2744"/>
+    <rect x="25" y="300" width="130" height="25" rx="5" fill="#f1f5f9"/>
+    <circle cx="90" cy="318" r="14" fill="#7c3aed"/>
+    <path d="M82 315 Q90 328 98 315" fill="none" stroke="#7c3aed" stroke-width="2" stroke-linecap="round"/>
+    <!-- Supporting hand -->
+    <path d="M150 260 Q170 270 165 290 Q160 305 145 300" fill="none" stroke="#c4b5fd" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  <!-- Bottom device / pulse line -->
+  <rect x="420" y="700" width="360" height="70" rx="18" fill="#0f2744"/>
+  <path d="M460 735 Q500 715 540 735 T620 735 T700 735" fill="none" stroke="#14b8a6" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="475" cy="730" r="6" fill="#14b8a6"/>
+  <circle cx="635" cy="730" r="6" fill="#14b8a6"/>
+</svg>

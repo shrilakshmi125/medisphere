@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" role="img" aria-labelledby="brTitle brDesc">
+  <title id="brTitle">Blood Requests Illustration</title>
+  <desc id="brDesc">Blood donation and blood bags with hospital cross, blood type labels and request symbols in rose and teal accents</desc>
+  <defs>
+    <linearGradient id="brGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f43f5e"/>
+      <stop offset="100%" stop-color="#14b8a6"/>
+    </linearGradient>
+    <filter id="brShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="10"/><feOffset dx="0" dy="6" result="offsetblur"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.16"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <ellipse cx="960" cy="-100" rx="260" ry="260" fill="#fce7f3" opacity="0.6"/>
+  <ellipse cx="40" cy="800" rx="240" ry="240" fill="#ccfbf1" opacity="0.5"/>
+  <!-- Blood bags -->
+  <g filter="url(#brShadow)">
+    <g transform="translate(150, 240)">
+      <path d="M30 20 Q100 20 120 40 Q120 140 100 160 Q50 160 30 140 Q30 40 30 20" fill="white" stroke="#cbd5e1" stroke-width="2"/>
+      <path d="M50 40 Q110 40 110 110 Q110 140 80 150 Q50 140 50 110 Q50 40 50 40" fill="#f43f5e"/>
+      <rect x="70" y="130" width="30" height="12" rx="6" fill="#f1f5f9"/>
+      <circle cx="85" cy="136" r="8" fill="#be123c"/>
+      <rect x="60" y="160" width="40" height="8" rx="4" fill="#cbd5e1"/>
+    </g>
+    <g transform="translate(330, 200)">
+      <path d="M30 20 Q100 20 120 40 Q120 140 100 160 Q50 160 30 140 Q30 40 30 20" fill="white" stroke="#cbd5e1" stroke-width="2"/>
+      <path d="M50 40 Q110 40 110 110 Q110 140 80 150 Q50 140 50 110 Q50 40 50 40" fill="#14b8a6"/>
+      <rect x="70" y="130" width="30" height="12" rx="6" fill="#f1f5f9"/>
+      <circle cx="85" cy="136" r="8" fill="#0f766e"/>
+      <rect x="60" y="160" width="40" height="8" rx="4" fill="#cbd5e1"/>
+    </g>
+    <g transform="translate(510, 260)">
+      <path d="M30 20 Q100 20 120 40 Q120 140 100 160 Q50 160 30 140 Q30 40 30 20" fill="white" stroke="#cbd5e1" stroke-width="2"/>
+      <path d="M50 40 Q110 40 110 110 Q110 140 80 150 Q50 140 50 110 Q50 40 50 40" fill="#0f2744"/>
+      <rect x="70" y="130" width="30" height="12" rx="6" fill="#f1f5f9"/>
+      <circle cx="85" cy="136" r="8" fill="#0f2744"/>
+      <rect x="60" y="160" width="40" height="8" rx="4" fill="#cbd5e1"/>
+    </g>
+  </g>
+  <!-- Hospital cross -->
+  <g filter="url(#brShadow)" transform="translate(740, 200)">
+    <rect x="40" y="0" width="40" height="80" rx="6" fill="#e11d48"/>
+    <rect x="20" y="20" width="80" height="40" rx="6" fill="#e11d48"/>
+    <rect x="20" y="110" width="80" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="20" y="130" width="60" height="10" rx="5" fill="#cbd5e1"/>
+  </g>
+  <!-- Blood type labels -->
+  <g transform="translate(780, 340)">
+    <rect width="150" height="180" rx="18" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <rect x="20" y="20" width="110" height="30" rx="8" fill="#f43f5e"/>
+    <rect x="30" y="80" width="90" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="30" y="100" width="70" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="30" y="120" width="110" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="30" y="140" width="80" height="10" rx="5" fill="#cbd5e1"/>
+  </g>
+  <!-- Donor figure -->
+  <g filter="url(#brShadow)" transform="translate(100, 460)">
+    <rect width="140" height="180" rx="20" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <circle cx="70" cy="40" r="28" fill="#f5f5f5"/>
+    <path d="M50 65 Q70 95 90 65" fill="none" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+    <rect x="55" cy="32" width="30" height="18" rx="9" fill="#64748b"/>
+    <path d="M50 44 Q70 52 90 44" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round"/>
+    <rect x="10" y="120" width="22" height="50" rx="6" fill="#f43f5e"/>
+    <rect x="108" y="120" width="22" height="50" rx="6" fill="#f43f5e"/>
+    <rect x="20" y="170" width="100" height="20" rx="5" fill="#f1f5f9"/>
+  </g>
+  <!-- Decorative -->
+  <circle cx="900" cy="620" r="24" fill="#f43f5e" opacity="0.9"/>
+  <circle cx="940" cy="580" r="20" fill="#be123c" opacity="0.9"/>
+  <circle cx="880" cy="660" r="22" fill="#f43f5e" opacity="0.7"/>
+</svg>

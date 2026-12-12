@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" role="img" aria-labelledby="srTitle srDesc">
+  <title id="srTitle">Shared Records Illustration</title>
+  <desc id="srDesc">Doctors reviewing medical reports with document, shield and clipboard symbols in teal and indigo accents</desc>
+  <defs>
+    <linearGradient id="srGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14b8a6"/>
+      <stop offset="100%" stop-color="#0f2744"/>
+    </linearGradient>
+    <filter id="srShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="10"/><feOffset dx="0" dy="6" result="offsetblur"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.16"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <ellipse cx="960" cy="-100" rx="260" ry="260" fill="#e0e7ff" opacity="0.5"/>
+  <ellipse cx="40" cy="800" rx="240" ry="240" fill="#c7d2fe" opacity="0.5"/>
+  <!-- Doctor figure -->
+  <g filter="url(#srShadow)" transform="translate(80, 260)">
+    <rect width="150" height="260" rx="24" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <circle cx="75" cy="40" r="32" fill="#f5f5f5"/>
+    <path d="M55 65 Q75 95 95 65" fill="none" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+    <rect x="60" cy="32" width="30" height="18" rx="9" fill="#64748b"/>
+    <path d="M55 44 Q75 52 95 44" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round"/>
+    <rect x="10" y="130" width="22" height="120" rx="6" fill="#0f2744"/>
+    <rect x="118" y="130" width="22" height="120" rx="6" fill="#0f2744"/>
+    <rect x="20" y="250" width="110" height="20" rx="5" fill="#f1f5f9"/>
+    <!-- Stethoscope -->
+    <path d="M55 70 Q75 90 95 70 T115 70 Q125 70 125 100 Q125 130 110 145 Q95 160 80 160 Q65 160 50 145 Q35 130 35 100 Q35 70 55 70" fill="none" stroke="#0f2744" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="120" cy="66" r="12" fill="#0f2744"/>
+  </g>
+  <!-- Medical document being reviewed -->
+  <g filter="url(#srShadow)" transform="translate(300, 200)">
+    <rect width="240" height="300" rx="18" fill="white" stroke="#e2e8f0" stroke-width="2"/>
+    <rect x="20" y="20" width="200" height="40" rx="10" fill="#14b8a6"/>
+    <rect x="40" y="90" width="160" height="12" rx="6" fill="#cbd5e1"/>
+    <rect x="40" y="110" width="140" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="40" y="130" width="160" height="12" rx="6" fill="#cbd5e1"/>
+    <rect x="40" y="150" width="140" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="40" y="170" width="160" height="12" rx="6" fill="#cbd5e1"/>
+    <rect x="40" y="190" width="140" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="40" y="210" width="160" height="12" rx="6" fill="#cbd5e1"/>
+    <rect x="40" y="230" width="140" height="10" rx="5" fill="#cbd5e1"/>
+    <rect x="40" y="250" width="200" height="12" rx="6" fill="#cbd5e1"/>
+  </g>
+  <!-- Shield / access -->
+  <g filter="url(#srShadow)" transform="translate(620, 280)">
+    <path d="M50 140 C50 80 90 40 90 40 C90 40 130 80 130 140 L130 200 L90 240 L50 200 Z" fill="url(#srGrad)"/>
+    <rect x="35" y="160" width="20" height="40" rx="4" fill="#14b8a6"/>
+    <circle cx="45" cy="160" r="8" fill="#0f766e"/>
+  </g>
+  <!-- Second document -->
+  <g transform="translate(780, 320)">
+    <rect width="180" height="220" rx="16" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="20" y="20" width="140" height="30" rx="6" fill="#cbd5e1" opacity="0.6"/>
+    <rect x="40" y="70" width="120" height="10" rx="5" fill="#cbd5e1" opacity="0.6"/>
+    <rect x="40" y="90" width="100" height="10" rx="5" fill="#cbd5e1" opacity="0.6"/>
+    <rect x="40" y="110" width="140" height="10" rx="5" fill="#cbd5e1" opacity="0.6"/>
+  </g>
+  <!-- Decorative -->
+  <circle cx="900" cy="620" r="22" fill="#14b8a6" opacity="0.9"/>
+  <circle cx="940" cy="580" r="18" fill="#0f2744" opacity="0.9"/>
+  <circle cx="880" cy="660" r="20" fill="#14b8a6" opacity="0.7"/>
+</svg>
